@@ -1,0 +1,355 @@
+"""The web server. Every route states which role may use it.
+
+Run from the backend folder:  .venv\\Scripts\\python -m uvicorn app.main:app
+"""
+import json
+import logging
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+from threading import Thread
+
+from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .ai import NoAI
+from .auth import GUEST_DAYS, Accounts, AuthError
+from .cases import CaseError, Cases, NotFound
+from .checks import BUSINESS_TYPES
+from .db import Database
+from .files import FileError, check_file, store_file
+from .form_setup import PRESETS, PROOF_LABELS, FormSetup
+from .gemini import DEFAULT_MODEL, GeminiAI
+from .ids import GST_STATES
+from .lookups import SimulatedLookups
+from .mail import connect_mail
+from .settings import Settings
+
+log = logging.getLogger(__name__)
+COOKIE, TICKET = "session", "guest"
+FRONTEND = Path(__file__).resolve().parent.parent.parent / "frontend"
+SLOTS = {"gst_certificate", "pan_card", "bank_proof", "shop_licence", "combined"}
+
+
+class SignIn(BaseModel):
+    uid: str
+    password: str
+
+
+class TryDemo(BaseModel):
+    role: str
+
+
+class NewPassword(BaseModel):
+    current: str
+    new: str
+
+
+class NewUser(BaseModel):
+    uid: str
+    role: str = "vendor"
+
+
+class ReviewerAction(BaseModel):
+    action: str
+    reason: str
+    message: str = ""
+    confirm_failed_checks: bool = False
+
+
+def connect_ai():
+    key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if not key:
+        log.warning("No GEMINI_API_KEY in backend/.env, so every case will go to a person")
+        return NoAI()
+    return GeminiAI(key, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL, int(os.getenv("GEMINI_PER_MINUTE") or 14))
+
+
+def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=None, mailer=None) -> FastAPI:
+    settings = settings or Settings()
+    db = Database(settings.db_path)
+    accounts = Accounts(db, settings)
+    cases = Cases(db, settings, lookups or SimulatedLookups(), ai or NoAI(), mailer=mailer, **({"sleep": sleep} if sleep else {}))
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        for role in ("admin", "reviewer", "vendor"):  # demo accounts come from .env only
+            uid, password = os.getenv(f"{role.upper()}_UID"), os.getenv(f"{role.upper()}_PASSWORD")
+            if uid and password and not accounts.exists(uid):
+                accounts.create(uid, role, password)
+        stopped_midway = cases.unfinished()
+        if stopped_midway:
+            Thread(target=lambda: [work_on(i) for i in stopped_midway], daemon=True).start()
+        yield
+
+    def work_on(case_id: int):
+        cases.process(case_id)
+        cases.send_emails(case_id)
+
+    app = FastAPI(title="Vendor Onboarding", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.accounts, app.state.cases = accounts, cases
+
+    # ---------- errors ----------
+
+    for error in (AuthError, CaseError, FileError):
+        @app.exception_handler(error)
+        async def refuse(_request, exc):
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.exception_handler(NotFound)
+    async def missing(_request, _exc):
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN"  # PDFs open inside our own page
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+        response.headers["Referrer-Policy"] = "same-origin"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        else:
+            response.headers["Cache-Control"] = "no-cache"  # always check for a newer version
+        return response
+
+    # ---------- who is asking ----------
+
+    def signed_in(session: str | None = Cookie(None)) -> dict:
+        user = accounts.who(session)
+        if not user:
+            raise HTTPException(401, "Please sign in")
+        return user
+
+    def role(*allowed: str):
+        def check(user: dict = Depends(signed_in)) -> dict:
+            if user["must_change"]:
+                raise HTTPException(403, "Please change your temporary password first")
+            if user["role"] not in allowed:
+                raise HTTPException(403, "Your account can't do this")
+            return user
+        return check
+
+    vendor, reviewer, admin = role("vendor"), role("reviewer"), role("admin")
+    staff = role("reviewer", "admin")
+
+    # ---------- signing in ----------
+
+    @app.post("/api/sign-in")
+    def sign_in(body: SignIn, response: Response):
+        token, user = accounts.sign_in(body.uid, body.password)
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=settings.secure_cookie,
+                            max_age=settings.session_hours * 3600)
+        return user
+
+    @app.get("/api/demo")
+    def demo():
+        return {"on": settings.demo}
+
+    @app.post("/api/demo")
+    def try_demo(body: TryDemo, response: Response, guest: str | None = Cookie(None)):
+        token, user, ticket = accounts.try_demo(body.role, guest)
+        options = dict(httponly=True, samesite="strict", secure=settings.secure_cookie)
+        response.set_cookie(COOKIE, token, max_age=settings.session_hours * 3600, **options)
+        if ticket:
+            response.set_cookie(TICKET, ticket, max_age=GUEST_DAYS * 86400, path="/api/demo", **options)
+        return user
+
+    @app.post("/api/sign-out")
+    def sign_out(response: Response, session: str | None = Cookie(None)):
+        accounts.sign_out(session)
+        response.delete_cookie(COOKIE)
+        return {"ok": True}
+
+    @app.get("/api/me")
+    def me(user: dict = Depends(signed_in)):
+        return user
+
+    @app.post("/api/password")
+    def change_password(body: NewPassword, response: Response, user: dict = Depends(signed_in)):
+        accounts.change_password(user, body.current, body.new)
+        response.delete_cookie(COOKIE)
+        return {"ok": True, "detail": "Password changed. Please sign in again"}
+
+    # ---------- vendor ----------
+
+    def save_files(files: list[UploadFile], slots: str) -> list[dict]:
+        files = [f for f in files if f.filename]
+        try:
+            places = json.loads(slots or "[]")
+        except ValueError:
+            places = None
+        if not isinstance(places, list) or len(places) != len(files):
+            raise FileError("Say what each file is")
+        if len(files) > settings.max_files:
+            raise FileError(f"Send at most {settings.max_files} files at a time")
+        custom = {f"custom:{c.id}" for c in cases.current_setup().custom}
+        checked = []
+        for f, slot in zip(files, places):
+            if not isinstance(slot, str) or (slot not in SLOTS | custom and not slot.startswith("custom:")):
+                raise FileError("Unknown document type")
+            content = f.file.read(settings.max_file_mb * 1024 * 1024 + 1)
+            name = Path(f.filename).name[:120]
+            checked.append((slot, name, content, check_file(name, content, settings.max_file_mb)))
+        return [{"slot": slot, "filename": name, "path": store_file(settings.uploads, content, ending)}
+                for slot, name, content, ending in checked]
+
+    def keep_or_delete(files: list[dict], action):
+        """If the case refuses the files, don't leave them on disk."""
+        try:
+            return action()
+        except Exception:
+            for f in files:
+                Path(f["path"]).unlink(missing_ok=True)
+            raise
+
+    def form_data(text: str) -> dict:
+        try:
+            data = json.loads(text or "{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise CaseError("The form couldn't be read")
+        return data
+
+    @app.get("/api/vendor/form")
+    def vendor_form(user: dict = Depends(vendor)):
+        """What to ask. The rule text helps the vendor send the right document."""
+        setup = cases.current_setup()
+        return {"business_proof": setup.business_proof.model_dump(), "proof_labels": PROOF_LABELS,
+                "custom": [c.model_dump(include={"id", "label", "rule", "required"}) for c in setup.custom],
+                "business_types": BUSINESS_TYPES, "states": sorted(GST_STATES.values())}
+
+    @app.get("/api/vendor/case")
+    def vendor_case(user: dict = Depends(vendor)):
+        return cases.vendor_view(user)
+
+    @app.get("/api/vendor/case/{case_id}")
+    def vendor_case_by_id(case_id: int, user: dict = Depends(vendor)):
+        return cases.vendor_view(user, case_id)
+
+    @app.post("/api/vendor/case")
+    def submit(background: BackgroundTasks, form: str = Form(...), slots: str = Form("[]"),
+               files: list[UploadFile] = File([]), user: dict = Depends(vendor)):
+        data, saved = form_data(form), save_files(files, slots)
+        case_id = keep_or_delete(saved, lambda: cases.submit(user, data, saved))
+        background.add_task(work_on, case_id)
+        return {"id": case_id}
+
+    @app.post("/api/vendor/case/{case_id}/reply")
+    def reply(case_id: int, background: BackgroundTasks, text: str = Form(""), changes: str = Form("{}"),
+              slots: str = Form("[]"), insist: str = Form("[]"), files: list[UploadFile] = File([]),
+              user: dict = Depends(vendor)):
+        cases.vendor_view(user, case_id)  # not found, before any file is stored
+        try:
+            sure = json.loads(insist or "[]")
+        except ValueError:
+            sure = None
+        if not isinstance(sure, list) or not all(isinstance(i, str) for i in sure):
+            raise CaseError("The form couldn't be read")
+        data, saved = form_data(changes), save_files(files, slots)
+        if keep_or_delete(saved, lambda: cases.reply(user, case_id, text, data, saved, sure)):
+            background.add_task(work_on, case_id)
+        else:
+            background.add_task(cases.answer_during_review, case_id)
+        return {"ok": True}
+
+    # ---------- reviewer; admin can look but not decide ----------
+
+    @app.get("/api/cases")
+    def dashboard(user: dict = Depends(staff)):
+        return cases.dashboard()
+
+    @app.get("/api/compare")
+    def compare(user: dict = Depends(staff)):
+        return cases.compare()
+
+    @app.get("/api/cases/{case_id}")
+    def case(case_id: int, user: dict = Depends(staff)):
+        return cases.full_view(case_id, can_act=user["role"] == "reviewer")
+
+    @app.get("/api/cases/{case_id}/events")
+    def events(case_id: int, after: int = 0, user: dict = Depends(staff)):
+        return cases.events(case_id, after)
+
+    @app.get("/api/cases/{case_id}/files/{upload_id}")
+    def view_file(case_id: int, upload_id: int, user: dict = Depends(staff)):
+        with db.open() as conn:
+            row = conn.execute("SELECT path FROM uploads WHERE id = ? AND case_id = ?",
+                               [upload_id, case_id]).fetchone()
+        if not row or not Path(row["path"]).is_file():
+            raise NotFound
+        return FileResponse(row["path"])
+
+    @app.post("/api/cases/{case_id}/decision")
+    def decision(case_id: int, body: ReviewerAction, background: BackgroundTasks, user: dict = Depends(reviewer)):
+        status = cases.decide_as_reviewer(user, case_id, body.action, body.reason, body.message,
+                                          body.confirm_failed_checks)
+        background.add_task(cases.send_emails, case_id)
+        return {"status": status}
+
+    @app.post("/api/vendors")
+    def add_vendor(body: NewUser, user: dict = Depends(staff)):
+        """The temporary password is shown once and never stored as text."""
+        if user["demo"]:
+            raise AuthError("Accounts can't be added in the demo. Choose \"Try as a vendor\" on the sign-in page instead")
+        return {"uid": body.uid.strip().lower(), "temporary_password": accounts.create(body.uid, "vendor")}
+
+    # ---------- admin ----------
+
+    @app.get("/api/setup")
+    def get_setup(user: dict = Depends(admin)):
+        return {"current": cases.current_setup().model_dump(), "proof_labels": PROOF_LABELS,
+                "presets": {k: v.model_dump() for k, v in PRESETS.items()}}
+
+    @app.put("/api/setup")
+    def put_setup(body: FormSetup, user: dict = Depends(admin)):
+        cases.save_setup(body, user["uid"])
+        return body
+
+    @app.get("/api/users")
+    def users(user: dict = Depends(admin)):
+        return accounts.all()
+
+    @app.post("/api/users")
+    def add_user(body: NewUser, user: dict = Depends(admin)):
+        return {"uid": body.uid.strip().lower(), "temporary_password": accounts.create(body.uid, body.role)}
+
+    @app.post("/api/users/{uid}/reset-password")
+    def reset_password(uid: str, user: dict = Depends(admin)):
+        return {"uid": uid, "temporary_password": accounts.reset_password(uid)}
+
+    @app.post("/api/reset-demo")
+    def reset_demo(user: dict = Depends(admin)):
+        for path in cases.reset_demo(user["uid"]):
+            try:
+                Path(path).unlink(missing_ok=True)
+            except OSError:  # open in a viewer; the application itself is already gone
+                log.warning("Couldn't delete an uploaded file")
+        return {"ok": True}
+
+    # ---------- the pages ----------
+
+    if FRONTEND.is_dir():
+        app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+
+    @app.get("/{page:path}")
+    def any_page(page: str):
+        """Every address opens the same page; its script decides what to show."""
+        if page.startswith(("api/", "assets/")):
+            raise NotFound
+        return FileResponse(FRONTEND / "index.html")
+
+    return app
+
+
+def __getattr__(name: str):
+    """Build the real app only when the server asks for it, not when tests import this file."""
+    if name == "app":
+        globals()["app"] = create_app(ai=connect_ai(), mailer=connect_mail())
+        return globals()["app"]
+    raise AttributeError(name)

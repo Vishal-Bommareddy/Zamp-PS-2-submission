@@ -1,0 +1,75 @@
+/* The design system. Every screen uses these values and nothing else.
+   Rules: neutrals have no hue. Marigold means "act here" and appears once per screen.
+   Green and red only ever mean "matches" and "doesn't match". */
+
+@font-face{font-family:"Google Sans Flex";src:url(fonts/google-sans-flex-latin.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Symbols";src:url(fonts/symbols.woff2) format("woff2");font-weight:500;font-display:block}
+
+:root{
+  --ink:#171717; --ink-2:#525252; --line:#8a8a8a;
+  --page:#fff; --well:#f3f3f3; --well-2:#e6e6e6;
+  --act:#ffb700; --act-hover:#f2a900;
+  --match:#17703a; --clash:#bd2018; --clash-soft:#f8d9d6;
+
+  /* space: 4, 8, 12, 16, 24, 40, 64. Near things belong together, far things don't. */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:40px; --s7:64px;
+
+  /* type: four sizes, two weights */
+  --t-title:600 40px/1.14 var(--font); --t-head:600 22px/1.25 var(--font);
+  --t-body:400 16px/1.5 var(--font);   --t-small:400 14px/1.4 var(--font);
+  --font:"Google Sans Flex",system-ui,sans-serif;
+
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+
+*{box-sizing:border-box;margin:0}
+body{font:var(--t-body);color:var(--ink);background:var(--page);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1{font:var(--t-title);letter-spacing:-.022em;text-wrap:balance}
+h2{font:var(--t-head);letter-spacing:-.01em;text-wrap:balance}
+p{text-wrap:pretty}
+small,.small{font:var(--t-small);color:var(--ink-2)}
+strong{font-weight:600}
+a{color:inherit;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:var(--line)}
+a:hover{text-decoration-color:currentColor}
+button,textarea,input{font:inherit;color:inherit;letter-spacing:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+::selection{background:var(--act);color:var(--ink)}
+
+/* one icon set, one size, one weight */
+.icon{font:500 20px/20px "Symbols";width:20px;height:20px;flex:none;overflow:hidden;font-feature-settings:"liga"}
+.icon.match{color:var(--match)} .icon.clash{color:var(--clash)}
+
+/* nested corners: inner radius = outer radius - padding */
+.panel{--r:28px;--p:16px;border-radius:var(--r);padding:var(--p);background:var(--well)}
+.panel>.fit,.panel .fit{border-radius:calc(var(--r) - var(--p))}
+
+.button{display:flex;align-items:center;justify-content:center;gap:var(--s2);width:100%;height:56px;padding-bottom:1px;border:0;
+  background:var(--act);font-weight:600;font-size:17px;cursor:pointer;transition:background .15s,transform .15s var(--ease)}
+.button:hover{background:var(--act-hover)} .button:active{transform:scale(.985)}
+.button[disabled]{background:var(--well-2);color:var(--ink-2);cursor:default}
+.button.done{background:var(--match);color:#fff}
+
+.field{display:block} .field span{display:block;font-weight:600;font-size:15px;margin:0 4px var(--s2)}
+.field textarea,.field input{display:block;width:100%;border:1px solid var(--line);background:var(--page);padding:13px 14px;resize:none;line-height:1.45}
+.field ::placeholder{color:var(--ink-2);opacity:1}
+.field[data-problem] textarea,.field[data-problem] input{border-color:var(--clash);box-shadow:inset 0 0 0 1px var(--clash)}
+.problem{color:var(--clash);font:var(--t-small);margin:6px 4px 0}
+
+.choice{--o:12px;--g:4px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:var(--g);border-radius:var(--o);background:var(--well-2)}
+.choice button{height:40px;padding-bottom:1px;border:0;background:none;border-radius:calc(var(--o) - var(--g));font-weight:500;font-size:15px;color:var(--ink-2);cursor:pointer;transition:background .15s,color .15s}
+.choice button:hover{color:var(--ink)} .choice [aria-pressed=true]{background:var(--page);color:var(--ink);font-weight:600}
+
+/* a name in letter trays, like the boxes on an Indian bank form */
+.name{display:flex;gap:var(--s4)}
+.tray{--o:16px;--g:4px;display:flex;gap:3px;padding:var(--g);border-radius:var(--o);background:var(--well-2)}
+.tray i{font-style:normal;display:grid;place-items:center;width:53px;height:66px;padding-bottom:1px;border-radius:calc(var(--o) - var(--g));background:var(--page);font-size:32px;font-weight:600;line-height:1}
+.tray.clash{background:var(--clash-soft)}
+.tray.clash i{background:var(--clash);color:#fff} .tray i:empty{background:none}
+
+/* loading: the page's own shape, before its content arrives */
+.bone{border-radius:8px;background:var(--well-2);animation:breathe 1.4s ease-in-out infinite alternate}
+@keyframes breathe{to{opacity:.5}}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+
+@media (prefers-reduced-motion:reduce){*,:before,:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

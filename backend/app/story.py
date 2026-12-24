@@ -1,0 +1,289 @@
+"""The words on the case page. Change headlines and labels here; nothing here affects a decision."""
+from .checks import DOC_LABELS, ERROR, REJECT, REVIEW, VENDOR
+from .names import tidy
+
+# Which problem leads the page when there are several.
+ORDER = ["D3", "E1", "H10", "H8", "E3", "E2", "E4", "H9", "H11", "B4", "B1", "B2", "B3", "C",
+         "H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "AI"]
+
+# The queue shows one short line per vendor.
+SHORT = {
+    "D3": "Text telling us to approve", "H10": "Shares details with another vendor", "E2": "Certificate doesn't match",
+    "E4": "Cheque shows another name", "H9": "Bank account problem", "H11": "Needs a person to decide",
+    "B4": "Not enough proof of business", "B1": "Company registration problem", "B2": "Udyam problem",
+    "B3": "Licence names another business", "C": "Your own requirement not met", "H1": "Something is missing",
+    "D1": "Wrong document", "D2": "Document can't be read", "AI": "We couldn't finish checking",
+}
+SHORT_HOLDER = {"stranger": "Account in another name", "unsure": "Account name is incomplete",
+                "joint": "Joint bank account", "related": "Director's or partner's own account"}
+
+# "Everything else checks out": the questions we asked, and the checks behind each.
+QUESTIONS = [
+    ("business", "Real, active business", ("H3", "H4", "H5", "H8", "B1", "B2", "B3", "B4", "H11")),
+    ("owner", "Registered to", ("E2",)),
+    ("documents", "Documents match the form", ("H1", "D1", "D2", "H2", "H6", "H7")),
+    ("bank", "Bank account is theirs", ("H9", "E1", "E4")),
+    ("activity", "Sells what we're buying", ("E3",)),
+    ("known", "New to us", ("H10",)),
+    ("orders", "No hidden instructions", ("D3",)),
+    ("own", "Meets your own requirements", ("C",)),
+]
+# The document worth looking at for each problem.
+DOCUMENT = {"E1": "bank_proof", "E4": "bank_proof", "H9": "bank_proof", "H10": "bank_proof",
+            "H7.account": "bank_proof", "H7.pan": "pan_card", "H2": "pan_card"}
+
+
+def nice(name: str) -> str:
+    """'MR VIKAS VERMA' -> 'Vikas Verma'"""
+    return " ".join(tidy(name)).title()
+
+
+def lower_first(text: str) -> str:
+    """'Shop signs' -> 'shop signs', but 'LED lights' stays."""
+    return text if text[1:2].isupper() else text[:1].lower() + text[1:]
+
+
+def own(name: str) -> str:
+    return name + ("'" if name.endswith("s") else "'s")
+
+
+def value(finding: dict | None, source: str, field: str) -> str:
+    for e in (finding or {}).get("evidence", []):
+        if e["field"] == field and (e["source"] == source or (source == "registry" and e["source"].endswith("registry"))):
+            return e["value"]
+    return ""
+
+
+def problems_in(run: dict | None) -> list[dict]:
+    rank = {REJECT: 0, REVIEW: 1, VENDOR: 2, ERROR: 3}
+    found = [f for f in (run or {}).get("findings", []) if f["status"] in rank]
+    return sorted(found, key=lambda f: (rank[f["status"]], ORDER.index(f["check"]) if f["check"] in ORDER else 99))
+
+
+def lead_problem(case: dict, run: dict | None) -> dict | None:
+    found = problems_in(run)
+    # A case that ran out of tries is about that issue, not a smaller one.
+    tired = [f for f in found if case["attempts"].get(f["issue"]) and case["status"] == "review"]
+    if found and found[0]["status"] in (REJECT, REVIEW):
+        return found[0]
+    return (tired or found or [None])[0]
+
+
+def short_reason(case: dict, run: dict | None, silent: bool = False) -> str:
+    if silent:
+        return "No reply for a week"
+    if case["status"] in ("checking", "retrying"):
+        return "Being checked now"
+    f = lead_problem(case, run)
+    if not f:
+        return "Every check passed" if case["status"] == "approved" else ""
+    if f.get("kind") == "insisted":
+        return "Says their details are correct" if f["check"] not in ("D1", "D2", "C") else "Says the document is correct"
+    if f["check"] == "H11" and f.get("kind"):
+        return {"foreign": "Outside India", "type": "Unusual type of business"}.get(f["kind"], "Can't give the required proof")
+    if f["check"] == "E1":
+        return SHORT_HOLDER.get(f.get("kind"), "Bank account problem")
+    if f["check"] == "H8":
+        return f"GSTIN is {f['kind']}" if f.get("kind") else "GSTIN not found"
+    if f["check"] == "E3":
+        return "Business doesn't match" if f.get("kind") == "conflict" else "Unclear what they supply"
+    return SHORT.get(f["check"], "Details don't match")
+
+
+def tell(case: dict, run: dict | None, other_names: dict[int, str]) -> dict:
+    """headline, note and the main feature of the page."""
+    form = case["form"]
+    who = form.get("business_name") or "This vendor"
+    by_check = {}
+    for f in (run or {}).get("findings", []):
+        by_check.setdefault(f["check"], f)
+    f = lead_problem(case, run)
+
+    if case["status"] in ("checking", "retrying") and not run:
+        return {"headline": f"We're checking {who} now", "note": "", "feature": None}
+    if not f:
+        return _all_good(case, who, by_check)
+
+    make = {"E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E2": _official, "E4": _cheque}
+    told = make[f["check"]](f, who, form, by_check, other_names) if f["check"] in make and f.get("kind") != "insisted" else _plain(f, who, run, case)
+    if case["status"] == "approved":
+        told["note"] = f"Approved by {case['decided_by']}. " + told["note"]
+    elif case["status"] == "rejected" and case["decided_by"] == "agent":
+        told["note"] = "Rejected by the agent. You can reopen the case if this looks wrong."
+    return told
+
+
+def _names(rows):
+    return {"kind": "names", "rows": [{"label": a, "name": b, "ok": ok} for a, b, ok in rows]}
+
+
+def _facts(rows):
+    return {"kind": "facts", "rows": [{"label": a, "value": b, "ok": ok} for a, b, ok in rows]}
+
+
+def _registered(by_check) -> str:
+    return value(by_check.get("E2"), "registry", "legal name")
+
+
+def _all_good(case, who, by_check):
+    holder = value(by_check.get("H9"), "bank", "name")
+    registered = _registered(by_check)
+    sole = case["form"].get("business_type") == "proprietorship"
+    rows = []
+    if registered:
+        rows.append(("Registered owner" if sole else "Registered name", registered, True))
+    if holder:
+        rows.append(("Bank account holder", nice(holder), True))
+    done = case["status"] == "approved"
+    by = f"Approved by {case['decided_by']}. " if done and case["decided_by"] not in (None, "agent") else ""
+    return {"headline": f"{who} is clear to proceed" if done else f"{who} passed every check",
+            "note": by + (by_check["E1"]["text"] if by_check.get("E1", {}).get("status") == "cleared" else ""),
+            "feature": _names(rows) if rows else None}
+
+
+def _holder(f, who, form, by_check, _others):
+    holder, kind = nice(value(f, "bank", "account holder")), f.get("kind")
+    registered = _registered(by_check) or who
+    sole = form.get("business_type") == "proprietorship"
+    label = "Registered owner" if sole else "Registered name"
+    rows = [(label, registered, True), ("Bank account holder", holder, False)]
+    headline = (f"The bank account is {own(holder)}, but {registered} owns the business" if sole
+                else f"The bank account is {own(holder)}, not {own(who)}")
+    note = f"No registration document names {holder}."
+    if kind == "unsure":
+        headline, note = f"“{holder}” could be {registered}, or someone else", "The bank's name isn't complete enough to be sure."
+    elif kind == "joint":
+        headline, note = f"{own(who)} bank account looks shared", "More than one person's name is on the account."
+    elif kind == "related":
+        note = f"{holder} is named as a partner or director. Some companies allow this and others don't."
+    # What a reviewer can ask for: names from the registry only, never the name typed in the form.
+    trade = value(by_check.get("E2"), "registry", "trade name")
+    allowed = [n for n in dict.fromkeys([trade if sole and trade != "none" else "", registered]) if n]
+    return {"headline": headline, "note": note, "feature": _names(rows), "account_names": allowed}
+
+
+def _activity(f, who, form, by_check, _others):
+    offer = form.get("supplies", "")
+    registered = ", ".join(value(f, "registry", "activities") or [])
+    clash = f.get("kind") != "unclear"
+    return {"headline": f"{who} offers {lower_first(offer)}, but isn't registered for it" if clash
+            else f"It isn't clear what {who} would supply",
+            "note": f["text"].split("registration. ")[-1] if clash else "",
+            "feature": _facts([("Registered for", registered, True), ("Offering to us", offer, False)])}
+
+
+def _registry(f, who, form, by_check, _others):
+    state = f.get("kind")
+    return {"headline": f"{own(who)} GSTIN is {state}" if state else f"The GST registry doesn't know {own(who)} GSTIN",
+            "note": "" if state else f["text"],
+            "feature": _facts([("GSTIN they gave", form.get("gstin", ""), True),
+                               ("GST registry says", (state or "not found").capitalize(), False)])}
+
+
+def _duplicate(f, who, form, by_check, others):
+    other = next(iter(others.values()), "another vendor")
+    same_id = "already uses" in f["text"]
+    return {"headline": f"Someone already applied with {own(who)} GSTIN" if same_id
+            else f"{who} uses the same bank account as {other}",
+            "note": "It could be a repeat application, or someone imitating the vendor." if same_id
+            else "The two have different PANs, so they're registered as different businesses.",
+            "feature": _facts([("Already with us", other, True), ("Now applying", who, False)])}
+
+
+def _official(f, who, form, by_check, _others):
+    pairs = [("trade name", "Trade name"), ("legal name", "Legal name")]
+    for field, label in pairs:
+        registry, paper = value(f, "registry", field), value(f, "gst_certificate", field)
+        if registry and paper and tidy(registry) != tidy(paper):
+            return {"headline": f"{own(who)} certificate and the GST registry show different names",
+                    "note": "The registry is the official record. A PDF can be edited.",
+                    "feature": _names([(f"{label} in the registry", registry, True),
+                                       (f"{label} on their certificate", paper, False)])}
+    return {"headline": f"{own(who)} PAN card belongs to a different name", "note": f["text"],
+            "feature": _names([("Name in the registry", value(f, "registry", "legal name"), True),
+                               ("Name on the PAN card", value(f, "pan_card", "name").title(), False)])}
+
+
+def _cheque(f, who, form, by_check, _others):
+    return {"headline": f"{own(who)} cheque shows a different name from the bank's", "note": "The cheque may have been altered.",
+            "feature": _names([("Bank account holder", nice(value(f, "bank", "account holder")), True),
+                               ("Printed on the cheque", nice(value(f, "cheque", "name")), False)])}
+
+
+def _plain(f, who, run, case):
+    asks = [p for p in problems_in(run) if p["status"] == VENDOR]
+    headline = {
+        "D3": f"Something {who} sent tells us to approve them", "H11": f"{who} needs a person to decide",
+        "B4": f"There isn't enough proof that {who} is registered", "AI": f"We couldn't finish checking {who}",
+        "H9": f"The bank gave no name for {own(who)} account" if f["status"] == REVIEW else f"The bank can't find {own(who)} account",
+    }.get(f["check"])
+    if f["check"] == "H11" and f.get("kind"):
+        must, kind = case["setup"]["business_proof"]["must"], case["form"].get("business_type_other")
+        headline = {
+            "foreign": f"{who} is based in {case['form'].get('country')}",
+            "type": f"{who} is a {lower_first(kind)}" if kind else f"{who} isn't a standard type of business",
+            "proof": f"{who} doesn't have a GSTIN" if must == ["gstin"] else f"{who} can't give the proof of business you require",
+        }[f["kind"]]
+    if f.get("kind") == "insisted":
+        custom = {f"custom:{c['id']}": c["label"] for c in case["setup"]["custom"]}
+        label = DOC_LABELS.get(f["item"]) or custom.get(f["item"]) or custom.get(f"custom:{f['item']}")
+        headline = f"{who} says their {label} is correct" if label else f"{who} says their details are correct"
+    if not headline:
+        headline = f"{who} has {len(asks)} things to fix" if len(asks) > 1 else f"{who} has one thing to fix" if asks else f["text"]
+    if f["status"] == ERROR:
+        headline = f"We couldn't finish checking {who}"
+    items = [p["text"] for p in problems_in(run)]
+    return {"headline": headline, "note": "", "feature": {"kind": "list", "items": items}}
+
+
+def answers(run: dict | None, lead: dict | None, names_shown: bool = False, listed: bool = False) -> list[dict]:
+    """The other questions, each with one plain answer. `listed`: the page already lists every problem."""
+    out = []
+    for key, label, checks in QUESTIONS:
+        found = [f for f in (run or {}).get("findings", []) if f["check"] in checks and f["status"] != "not_applicable"]
+        if not lead and names_shown and key in ("owner", "bank"):
+            continue  # the two names at the top already say this
+        if not found or (lead and lead["check"] in checks):
+            continue
+        bad = [f for f in found if f["status"] in (REJECT, REVIEW, VENDOR, ERROR)]
+        if bad and listed:
+            continue
+        waiting = [f for f in found if f["status"] == "not_run"]
+        state = "clash" if bad else "waiting" if waiting else "match"
+        out.append({"label": label, "state": state, "detail": bad[0]["text"] if bad else
+                    "Not checked yet" if waiting else _good_detail(key, found)})
+    return out
+
+
+def _good_detail(key: str, found: list[dict]) -> str:
+    if key == "business":
+        if any(f["check"] == "H8" for f in found):
+            return "GSTIN is active"
+        return "Confirmed by a registry"
+    if key == "owner":
+        return value(found[0], "registry", "legal name")
+    if key == "documents":
+        return "PAN, GSTIN and account number" if any(f["issue"] == "H7.gstin" for f in found) else "PAN and account number"
+    if key == "bank":
+        return f"Held by {nice(value(next(f for f in found if f['check'] == 'H9'), 'bank', 'name'))}"
+    if key == "activity":
+        text = found[0]["text"]
+        return "Registered for " + text.split('"')[1].lower() if '"' in text else text
+    if key == "known":
+        return "No other vendor shares their details"
+    if key == "own":
+        return ", ".join(value(f, "", "") or f["text"].split(" meets")[0] for f in found)
+    return "Nothing found in their files or messages"
+
+
+def document_for(lead: dict | None, uploads: list[dict]) -> int | None:
+    if lead and lead["check"] in ("D1", "D2", "C"):  # show the very file the problem is about
+        for upload in reversed(uploads):
+            if upload["slot"] in (lead["item"], f"custom:{lead['item']}"):
+                return upload["id"]
+    wanted = DOCUMENT.get(lead["issue"], DOCUMENT.get(lead["check"], "gst_certificate")) if lead else "bank_proof"
+    kinds = ("cheque", "bank_letter") if wanted == "bank_proof" else (wanted,)
+    for upload in reversed(uploads):
+        if any(d["type"] in kinds for d in upload["docs"] or []):
+            return upload["id"]
+    return uploads[-1]["id"] if uploads else None

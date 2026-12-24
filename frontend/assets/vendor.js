@@ -1,0 +1,266 @@
+// What a vendor sees: one form, then one page that says where things stand.
+import { $, $$, api, app, count, every, field, go, html, icon, pause, press, problem, select, stillHere } from "./lib.js";
+import { me } from "./main.js";
+import { bubbles } from "./staff.js";
+import { profile, wireProfile } from "./sidebar.js";
+
+const TYPES = [["proprietorship", "Sole owner (proprietorship)"], ["partnership", "Partnership"], ["llp", "LLP"], ["private_company", "Private limited company"], ["public_company", "Public limited company"], ["other", "Something else"]];
+const SIZES = [["micro", "Micro"], ["small", "Small"], ["medium", "Medium"], ["none", "Not registered as an MSME"]];
+const PROOF = {
+  gstin: { name: "gstin", label: "GSTIN", hint: "15 characters", file: ["gst_certificate", "GST certificate, every page"], without: "a GSTIN" },
+  company: { name: "company_number", label: "Company or LLP number", hint: "CIN or LLPIN", without: "a company or LLP number" },
+  udyam: { name: "udyam", label: "Udyam number", hint: "UDYAM-MH-01-0000001", without: "a Udyam number" },
+  shop_licence: { label: "Shop licence", file: ["shop_licence", "Shop licence"], without: "a shop licence" },
+};
+
+// ---------- what a value must look like ----------
+const code = extra => v => v.toUpperCase().replace(extra ? /[^A-Z0-9-]/g : /[^A-Z0-9]/g, "");
+const FORMAT = {
+  email: { ok: /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}$/, say: "This isn't a valid email." },
+  pan: { ok: /^[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]$/, max: 10, tidy: code(), say: "This isn't a valid PAN." },
+  gstin: { ok: /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, max: 15, tidy: code(), say: "This isn't a valid GSTIN." },
+  ifsc: { ok: /^[A-Z]{4}0[A-Z0-9]{6}$/, max: 11, tidy: code(), say: "This isn't a valid IFSC." },
+  account_number: { ok: /^\d{9,18}$/, max: 18, tidy: v => v.replace(/\D/g, ""), say: "This isn't a valid account number." },
+  company_number: { ok: /^([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{3}-?\d{4})$/, max: 21, tidy: code(true), say: "This isn't a valid company or LLP number." },
+  udyam: { ok: /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/, max: 19, tidy: code(true), say: "This isn't a valid Udyam number." },
+};
+const badFormat = (name, value) => value && FORMAT[name] && !FORMAT[name].ok.test(value) ? FORMAT[name].say : "";
+
+// Tidy while typing, never allow extra characters, and point out a wrong format on leaving the field.
+function watch(form) {
+  form.addEventListener("input", e => {
+    const rule = FORMAT[e.target.name];
+    if (!rule?.tidy) return;
+    const box = e.target, before = box.value, at = rule.tidy(before.slice(0, box.selectionStart)).length;
+    const after = rule.tidy(before).slice(0, rule.max);
+    if (after !== before) { box.value = after; box.setSelectionRange(at, at); }
+  });
+  form.addEventListener("focusout", e => { const text = badFormat(e.target.name, e.target.value?.trim()); if (text) problem(e.target.name, text, form); });
+}
+
+const page = content => { app.innerHTML = html`<div class="visitor"><header><span class="brand">Vendor Onboarding</span>${profile()}</header><main>${content}</main></div>`; wireProfile(); };
+const upload = (slot, label) => html`<div class="field upload" data-field="file:${slot}" data-slot="${slot}"><span>${label}</span><label class="drop"><input type="file" accept=".pdf,.jpg,.jpeg,.png"><b>Choose a file</b><em>PDF, JPG or PNG, up to 5 MB</em></label></div>`;
+const tick = (name, label) => html`<label class="tick"><input type="checkbox" name="${name}"><span>${label}</span></label>`;
+const shown = box => !box.closest("[hidden]");
+
+export async function home() {
+  document.title = "Your application";
+  const here = stillHere();
+  page(html`<div class="bones"><div class="bone" style="width:70%;height:40px"></div><div class="bone" style="width:50%;height:18px"></div><div class="bone" style="height:220px;margin-top:40px"></div></div>`);
+  const [mine, setup] = await Promise.all([api("vendor/case"), api("vendor/form")]);
+  if (!here()) return;
+  mine ? status(mine, setup) : apply(setup);
+}
+
+// ---------- applying ----------
+const proofBlock = (p, must) => html`<div class="proof" data-proof="${p}">${PROOF[p].name ? field(PROOF[p].name, PROOF[p].label, { hint: PROOF[p].hint }) : ""}
+  ${PROOF[p].file ? upload(...PROOF[p].file) : ""}${must ? "" : html`<button type="button" class="link" data-drop="${p}">Remove</button>`}</div>`;
+
+function apply(setup, last = {}) {
+  const { accept, must } = setup.business_proof, extra = accept.filter(p => !must.includes(p));
+  const least = Math.max(setup.business_proof.at_least, must.length);
+  const without = must.length === 1 ? `I don't have ${PROOF[must[0]].without}` : must.length ? "I don't have all of these" : "I don't have any of these";
+  page(html`<h1>Apply to become a vendor</h1><p class="after">Have your PAN card, a cancelled cheque and proof of registration ready. You can send photos.</p>
+    ${me.demo ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files, because other visitors can see them.</p>` : ""}
+    <form novalidate>
+      <section><h2>Your business</h2><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
+        ${field("business_type_other", "Which type", { hint: "For example, a trust or society" })}
+        ${field("supplies", "What you'll supply to us", { hint: "For example, shop signboards" })}${field("email", "Contact email", { type: "email", extra: "email", hint: "name@company.com" })}
+        ${select("state", "State", setup.states.map(s => [s, s]))}${field("country", "Country")}</div>
+        ${tick("abroad", "My business is outside India")}</section>
+      <section id="foreign"><h2>Documents</h2><p>Someone on our team will check these by hand.</p>${upload("abroad", "Proof of registration or bank document (optional)")}</section>
+      <section class="india"><h2>Proof of registration</h2>${must.length ? html`<p id="others" hidden>Add any other proof you have. It helps us decide faster.</p>` : html`<p>Choose ${least === 2 ? "at least two" : "at least one"}.</p>`}
+        <div id="proofs">${must.map(p => proofBlock(p, true))}</div>
+        <div id="adders"><div class="adders">${extra.map(p => html`<button type="button" class="plain" data-add="${p}">${icon("add")}${PROOF[p].label}</button>`)}</div></div>
+        <div data-field="proof"></div>
+        ${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason", { hint: accept.includes("gstin") ? "For example, below the turnover limit" : "A short explanation" })}</div></section>
+      <section class="india"><h2>Tax</h2><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div>${upload("pan_card", "PAN card")}</section>
+      <section class="india"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.</p>
+        <div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div>${upload("bank_proof", "Cancelled cheque or bank letter")}</section>
+      <section class="india">${tick("together", "All my documents are in one PDF")}<div id="one">${upload("combined", "Your PDF")}</div></section>
+      ${setup.custom.length ? html`<section class="india"><h2>Also needed</h2>${setup.custom.map(c => html`${upload(`custom:${c.id}`, c.label + (c.required ? "" : " (optional)"))}<p class="small rule">${c.rule}</p>`)}</section>` : ""}
+      <button class="button">Send application</button></form>`);
+
+  const form = $("form");
+  files(form); watch(form);
+  FIELDS.forEach(n => { if (last[n] && form[n]) form[n].value = last[n]; });
+
+  // One place decides what is visible. Hidden things are never required and never sent.
+  const arrange = () => {
+    const abroad = form.abroad.checked, none = form.none.checked, together = form.together.checked;
+    $("[data-field=business_type_other]", form).hidden = form.business_type.value !== "other";
+    $("[data-field=country]", form).hidden = $("#foreign").hidden = !abroad;
+    $("[data-field=state]", form).hidden = abroad;
+    $$(".india", form).forEach(s => { s.hidden = abroad; });
+    // With one required proof, or none, "I don't have it" clears the whole question.
+    // Other proofs can still be added, because they help the person who decides.
+    $("#proofs").hidden = $("#adders").hidden = none && !must.length;
+    if (must.length === 1) $(`[data-proof="${must[0]}"]`, form).hidden = none;
+    if ($("#others")) $("#others").hidden = !none || !extra.length;
+    $("#why").hidden = !none;
+    $("#one").hidden = !together;
+    $$("[data-slot]", form).forEach(box => { if (!/^(combined|abroad|custom:)/.test(box.dataset.slot)) box.hidden = together; });
+  };
+  form.addEventListener("change", e => { arrange(); if (e.target.name === "none") problem("proof", "", form); });
+  $$("[data-add]", form).forEach(b => b.onclick = () => {
+    b.hidden = true; problem("proof", "", form);
+    $("#proofs").insertAdjacentHTML("beforeend", html`${proofBlock(b.dataset.add, false)}`);
+    const added = $("#proofs").lastElementChild; files(added); arrange();
+    $("[data-drop]", added).onclick = () => { added.remove(); b.hidden = false; };
+    $("input", added).focus();
+  });
+  arrange();
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const none = form.none.checked && shown(form.none), softProof = none && must.length >= 2;
+    const need = { business_name: "Enter your business name.", business_type: "Choose a type.", business_type_other: "Tell us which type.", supplies: "Tell us what you'll supply.", email: "Enter an email.",
+      state: "Choose a state.", country: "Enter your country.", no_proof_reason: "Tell us why, so we can help.", pan: "Enter your PAN.", account_number: "Enter the account number.", ifsc: "Enter the IFSC." };
+    $$("[data-field]", form).forEach(box => problem(box.dataset.field, "", form));
+    Object.entries(need).forEach(([name, text]) => { const box = form[name]; if (shown(box)) problem(name, box.value.trim() ? badFormat(name, box.value.trim()) : text, form); });
+    $$("[data-proof] input:not([type=file])", form).filter(shown).forEach(box => {
+      const v = box.value.trim(), optional = softProof || !must.includes(box.closest("[data-proof]").dataset.proof);
+      problem(box.name, v ? badFormat(box.name, v) : softProof ? "" : optional ? "Enter this number, or remove it." : "Enter this number.", form);
+    });
+    $$("[data-slot]", form).filter(shown).forEach(box => {
+      const number = box.closest("[data-proof]") && $("input:not([type=file])", box.closest("[data-proof]"));
+      const optional = box.textContent.includes("(optional)") || softProof && !number?.value.trim();
+      problem(box.dataset.field, optional || $("input", box).files[0] ? "" : "Add this file.", form);
+    });
+    const given = $$("[data-proof]", form).filter(shown).length;
+    if (shown($("#proofs")) && !form.abroad.checked && !none && given < least) problem("proof", least === 2 ? "Add at least two of these." : "Add at least one of these.", form);
+    if (stopAtProblem(form)) return;
+    const data = { country: "India", ...read(form) };
+    if (await press($(".button", form), "Sending", "Sent", () => api("vendor/case", pack({ form: JSON.stringify(data) }, form)))) { await pause(700); go("/"); }
+  };
+}
+
+function stopAtProblem(form) {
+  const wrong = $$("[data-problem]", form).find(shown);
+  if (!wrong) return false;
+  wrong.scrollIntoView({ block: "center", behavior: "smooth" });
+  $("input,select,textarea", wrong)?.focus({ preventScroll: true });
+  return true;
+}
+
+function files(root) {
+  $$(".drop input", root).forEach(input => {
+    const box = input.closest(".drop"), where = input.closest("[data-field]");
+    const draw = () => {
+      const f = input.files[0]; box.classList.toggle("has", !!f);
+      $("b", box).textContent = f ? f.name : "Choose a file"; $("em", box).textContent = f ? "Choose a different file" : "PDF, JPG or PNG, up to 5 MB";
+    };
+    input.onchange = () => {
+      const f = input.files[0];
+      const wrong = !f ? "" : f.size > 5 * 1024 * 1024 ? "This file is larger than 5 MB." : !/\.(pdf|jpe?g|png)$/i.test(f.name) ? "Choose a PDF, JPG or PNG." : "";
+      if (wrong) input.value = "";
+      draw(); problem(where.dataset.field, wrong, where.parentElement);
+    };
+    box.ondragover = e => { e.preventDefault(); box.classList.add("over"); };
+    box.ondragleave = () => box.classList.remove("over");
+    box.ondrop = e => { e.preventDefault(); box.classList.remove("over"); if (!e.dataTransfer.files.length) return; input.files = e.dataTransfer.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+  });
+}
+
+const FIELDS = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "state", "pan", "gstin", "no_proof_reason", "company_number", "udyam", "enterprise_size", "account_number", "ifsc"];
+const read = form => Object.fromEntries(FIELDS.filter(n => form[n] && shown(form[n])).map(n => [n, form[n].value.trim()]));
+function pack(values, form) {
+  const data = new FormData(), slots = [];
+  Object.entries(values).forEach(([k, v]) => data.append(k, v));
+  $$("[data-slot]", form).filter(shown).forEach(box => { const f = $("input", box).files[0]; if (f) { data.append("files", f); slots.push(box.dataset.slot === "abroad" ? "combined" : box.dataset.slot); } });
+  data.append("slots", JSON.stringify(slots));
+  return data;
+}
+
+// ---------- after applying ----------
+const TITLES = { "Checking your details": "We're checking your details", "Under review": "Your application is under review", Approved: "You're approved", "Not approved": "We couldn't approve your application", Closed: "This application is closed" };
+const NOTES = { "Checking your details": "This can take a minute or two. You can stay on this page.", "Under review": "Someone on our team is looking at it. We'll update you here.", Approved: "There's nothing more you need to do." };
+
+// Which field or file answers which request. Everything else stays one click away.
+const FIX = [
+  ["business_name", "Name your business goes by", /name your business goes by/], ["business_type", "Type of business", /business type/], ["business_type_other", "Which type", /^$/],
+  ["supplies", "What you'll supply", /supply/], ["email", "Contact email", /email/], ["state", "State", /\bstate\b/], ["pan", "PAN", /\bpan\b(?! card\.)/], ["gstin", "GSTIN", /gstin/],
+  ["company_number", "Company or LLP number", /company or llp/], ["udyam", "Udyam number", /udyam/], ["account_number", "Bank account number", /\baccount\b/], ["ifsc", "IFSC", /ifsc|account details/],
+];
+const PAPERS = [["bank_proof", "Cancelled cheque or bank letter", /cheque|bank letter/], ["pan_card", "PAN card", /pan card/], ["gst_certificate", "GST certificate", /gst certificate/], ["shop_licence", "Shop licence", /shop licence/]];
+
+// The conversation redraws by itself, so a half-written message is never lost.
+function talk(messages, reviewing) {
+  const last = messages.at(-1), waiting = reviewing && last.sender === "you" && Date.now() - new Date(last.created_at) < 60000;
+  $(".talk").innerHTML = html`${bubbles(messages.map(m => ({ ...m, sender: m.sender === "you" ? "agent" : "vendor" })))}${waiting ? html`<div class="vendor typing" role="status"><span class="spin"></span>Replying</div>` : ""}`;
+}
+
+function status(c, setup) {
+  const here = stillHere(), reviewing = c.can_reply && !c.can_edit, asks = c.to_do, wanted = asks.join(" ").toLowerCase();
+  const input = ([n, label]) => n === "business_type" ? select(n, label, TYPES, c.form[n]) : n === "state" ? select(n, label, setup.states.map(s => [s, s]), c.form[n]) : field(n, label, { value: c.form[n] || "" });
+  const papers = [...PAPERS, ...c.custom.map(x => [`custom:${x.id}`, x.label, new RegExp(x.label.toLowerCase().replace(/[^a-z0-9 ]/g, "."))])];
+  // Don't offer a proof this client never asked for.
+  const asked = { gstin: "gstin", gst_certificate: "gstin", company_number: "company", udyam: "udyam", shop_licence: "shop_licence" };
+  const useful = n => !asked[n] || c.form[n] || c.business_proof.accept.includes(asked[n]);
+  const now = list => list.filter(i => i[2].test(wanted)), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0]));
+  // While a person has the case this is a chat: newest message last, box to write in below it.
+  const conversation = c.messages.length ? html`<section><h2>Messages</h2><div class="talk"></div></section>` : "";
+  page(html`<h1>${asks.length ? asks.length === 1 ? "We need one more thing from you" : `We need ${count(asks.length, "thing")} from you` : c.can_edit ? "We have a question for you" : TITLES[c.status]}</h1>
+    ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${a}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after">${c.busy ? html`<span class="spin"></span>` : ""}${NOTES[c.status]}</p>` : ""}
+    ${reviewing ? conversation : ""}
+    ${c.can_reply ? html`<form class="panel reply" novalidate>
+      ${c.can_edit && now(FIX).length ? html`<div class="grid">${now(FIX).map(input)}</div>` : ""}${c.can_edit ? now(papers).map(([s, l]) => upload(s, l)) : ""}
+      ${field("text", asks.length ? "Message (optional)" : "Your message", { rows: 3, hint: asks.length ? "Ask a question or explain" : "Anything we should know" })}
+      ${c.can_edit ? html`<div class="grid" id="details" hidden>${later(FIX).map(input)}</div><div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
+        <div class="adders"><button type="button" class="plain" data-open="details">${icon("add")}Correct something else</button>${later(papers).length ? html`<button type="button" class="plain" data-open="papers">${icon("add")}Send another file</button>` : ""}</div>` : html`<div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
+        <div class="adders"><button type="button" class="plain" data-open="papers">${icon("add")}Send a file</button></div>`}
+      <button class="button fit">Send</button></form>` : ""}
+    ${c.can_apply_again ? html`<button type="button" class="button wide" id="again">Apply again</button>` : ""}
+    ${reviewing ? "" : conversation}`);
+  if (c.messages.length) talk(c.messages, reviewing);
+  if (c.can_apply_again) $("#again").onclick = () => { writing = true; apply(setup, c.form); scrollTo(0, 0); };
+  if (c.busy) every(2000, async () => { const fresh = await api("vendor/case").catch(() => null); if (fresh && here() && !fresh.busy) go("/", true); });
+  // A reviewer can step in at any time, so this page keeps itself current unless something is being written.
+  let writing = false;
+  if (!c.busy && !reviewing) every(5000, async () => {
+    const fresh = writing ? null : await api("vendor/case").catch(() => null);
+    if (fresh && here() && !writing && (fresh.status !== c.status || fresh.messages.length !== c.messages.length)) go("/", true);
+  });
+  if (reviewing) {
+    let shownCount = c.messages.length;
+    const toEnd = () => $(".reply")?.scrollIntoView({ block: "end", behavior: "smooth" });
+    if (c.messages.some(m => m.sender === "you")) setTimeout(toEnd, 60);  // after the page has scrolled to its top
+    every(2500, async () => {
+      const fresh = await api("vendor/case").catch(() => null);
+      if (!fresh || !here()) return;
+      if (fresh.status !== c.status && !$(".reply [name=text]")?.value) return go("/", true);
+      if (fresh.messages.length !== shownCount || $(".typing")) { const more = fresh.messages.length > shownCount; shownCount = fresh.messages.length; talk(fresh.messages, true); if (more) toEnd(); }
+    });
+  }
+  const form = $(".reply"); if (!form) return;
+  files(form); watch(form);
+  $$("[data-open]", form).forEach(b => b.onclick = () => { $("#" + b.dataset.open).hidden = false; b.hidden = true; if (c.can_edit) arrange(); $("input,select", $("#" + b.dataset.open)).focus(); });
+  const arrange = () => { const other = $("[data-field=business_type_other]", form); if (other) other.hidden = form.business_type.value !== "other"; };
+  form.addEventListener("change", arrange); if (c.can_edit) arrange();
+  ["input", "change"].forEach(kind => form.addEventListener(kind, () => { writing = true; }));
+  // Our reading could be wrong. The vendor can stand by what they sent, and a person looks at it.
+  const insisted = new Set();
+  $$("[data-insist]").forEach(b => b.onclick = () => {
+    const issue = b.dataset.insist, on = !insisted.has(issue), [check, item] = issue.split(".");
+    on ? insisted.add(issue) : insisted.delete(issue);
+    writing = true;
+    b.setAttribute("aria-pressed", on); b.textContent = on ? "Undo" : "What I sent is correct";
+    $(".sure-note", b.parentElement)?.remove();
+    if (on) b.insertAdjacentHTML("beforebegin", html`<span class="sure-note">Someone on our team will check it. Press Send to confirm. </span>`);
+    const place = check === "C" ? `custom:${item}` : item, box = ["D1", "D2", "C"].includes(check) && $(`[data-slot="${place}"]`, form);
+    if (box) box.hidden = on;
+    problem("text", "", form);
+  });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const changes = c.can_edit ? Object.fromEntries(Object.entries(read(form)).filter(([k, v]) => v !== (c.form[k] || ""))) : {};
+    Object.entries(changes).forEach(([k, v]) => problem(k, v ? badFormat(k, v) : "This can't be empty.", form));
+    if (form.business_type?.value === "other" && shown(form.business_type_other) && !form.business_type_other.value.trim()) problem("business_type_other", "Tell us which type.", form);
+    if (stopAtProblem(form)) return;
+    const task = async () => {
+      if (!form.text.value.trim() && !Object.keys(changes).length && !insisted.size && !$$("input[type=file]", form).some(i => shown(i) && i.files[0])) throw new Error(c.can_edit ? "Correct a detail, add a file or write a message." : "Write a message or add a file.");
+      return api(`vendor/case/${c.id}/reply`, pack({ text: form.text.value, changes: JSON.stringify(changes), insist: JSON.stringify([...insisted]) }, form));
+    };
+    if (await press($(".button", form), "Sending", "Sent", task)) { await pause(700); go("/", true); }
+  };
+}

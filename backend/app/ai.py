@@ -1,0 +1,66 @@
+"""What the agent asks the AI to do. The Gemini version comes in step 3.
+
+The AI only reads and explains. Every answer goes back through code in checks.py.
+"""
+from dataclasses import dataclass, field
+
+
+class AIUnavailable(Exception):
+    pass
+
+
+@dataclass
+class Doc:
+    """One document found inside an upload."""
+    type: str  # gst_certificate, pan_card, cheque, bank_letter, shop_licence, custom:<id>, unknown
+    fields: dict = field(default_factory=dict)
+    instructions: bool = False  # it contains text that tries to give the system orders
+
+
+@dataclass
+class Activity:
+    verdict: str  # compatible, conflict or unclear
+    cited: str = ""  # must be copied exactly from the registry answer
+    reason: str = ""
+
+
+@dataclass
+class Requirement:
+    verdict: str  # pass, fail or unsure
+    reason: str = ""
+
+
+@dataclass
+class Reply:
+    kind: str = "answer"  # answer or question
+    instructions: bool = False
+    answer: str = ""  # our answer, when the vendor asked a question
+    insists: bool = False  # they say what they already sent is correct
+    response: str = ""  # one or two sentences about what they said, when it wasn't a question
+
+
+class NoAI:
+    """Used until an AI is connected. The agent then retries and asks a person."""
+
+    def read_documents(self, path: str, filename: str, custom: list[dict], careful: bool = False) -> list[Doc]:
+        """Never receives the form, so a document can't be told what to repeat.
+
+        `careful` asks for a second, stronger reading.
+        """
+        raise AIUnavailable
+
+    def has_instructions(self, texts: list[str]) -> bool:
+        raise AIUnavailable
+
+    def judge_activity(self, supplies: str, activities: list[str]) -> Activity:
+        raise AIUnavailable
+
+    def judge_requirement(self, label: str, rule: str, doc: Doc) -> Requirement:
+        raise AIUnavailable
+
+    def read_reply(self, text: str, open_items: list[str]) -> Reply:
+        raise AIUnavailable
+
+    def answer_during_review(self, text: str) -> Reply:
+        """The case is with a person. Say something helpful; decide nothing."""
+        raise AIUnavailable

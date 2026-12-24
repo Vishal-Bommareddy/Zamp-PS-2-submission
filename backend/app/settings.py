@@ -1,0 +1,35 @@
+"""Numbers you may want to tune, and private values from backend/.env."""
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND = Path(__file__).resolve().parent.parent
+load_dotenv(BACKEND / ".env")
+
+
+@dataclass
+class Settings:
+    db_path: Path = BACKEND / "app.db"
+    uploads: Path = BACKEND / "uploads"
+
+    # Unsuccessful replies allowed per issue before a person takes over.
+    limits: dict = field(default_factory=lambda: {"general": 3, "bank": 2, "activity": 1})
+    max_questions: int = 5
+    max_replies: int = 10  # whole case, so nobody can loop forever
+
+    max_tries: int = 3  # for a failed lookup or AI call
+    retry_waits: tuple = (2, 5)  # seconds between tries
+
+    silent_days: int = 7
+    max_file_mb: int = 5
+    max_files: int = 16  # five standard places plus ten of the client's own
+
+    session_hours: int = 12
+    demo: bool = os.getenv("DEMO", "false").strip().lower() == "true"  # "Try it" buttons on the sign-in page
+    demo_vendors_a_day: int = 60
+    max_bad_passwords: int = 5
+    lock_minutes: int = 15
+    app_url: str = os.getenv("APP_URL", "").strip()  # used for links in emails
+    secure_cookie: bool = os.getenv("SECURE_COOKIE", "false").lower() == "true"

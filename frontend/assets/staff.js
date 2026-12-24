@@ -1,0 +1,319 @@
+// Screens for the reviewer. Admin sees the same cases without the decision box.
+import { $, $$, api, app, count, every, field, go, html, icon, lowerFirst, pause, press, problem, RESULT, stillHere, when } from "./lib.js";
+import { me } from "./main.js";
+import { item, profile, saved, toggleButton, wireSidebar } from "./sidebar.js";
+
+const VIEWS = [["waiting", "Waiting on vendors", "schedule"], ["approved", "Approved", "check_circle"], ["all", "All vendors", "list_alt"]];
+let board = null;
+
+function sort(data) {
+  const all = Object.values(data).flat().sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return { needs: data.needs_attention, approved: data.approved, all,
+    waiting: data.in_progress.filter(c => c.status === "waiting"), busy: data.in_progress.filter(c => c.status !== "waiting") };
+}
+
+// The frame around every staff page: who needs you, and where else you can go.
+export async function frame(current, content, side = "") {
+  const here = stillHere(), admin = me.role === "admin";
+  app.innerHTML = html`<div class="app ${side ? "with-aside" : ""}" data-nav="${saved()}"><nav class="side" aria-label="Vendors"><div class="rail">
+      <div class="top">${toggleButton()}<a class="brand text" href="/" data-link>Vendor Onboarding</a></div>
+      <div class="menu"><div class="links"></div></div>${profile()}</div></nav>
+    <main>${content}</main>${side ? html`<aside>${side}</aside>` : ""}</div>`;
+  wireSidebar();
+  let drawn = "";
+  const draw = () => {
+    const needs = board?.needs, queue = needs && [...board.busy, ...needs];
+    const next = String(html`
+      <a class="item needs" href="/" data-link title="${needs ? `${count(needs.length, "vendor")} waiting for your decision` : ""}" ${current === "home" ? html`aria-current="page"` : ""}>
+        <span class="slot">${needs ? html`<b class="tally">${needs.length}</b>` : ""}</span><span class="text">${needs ? `${needs.length === 1 ? "vendor needs" : "vendors need"} you` : ""}</span></a>
+      <div class="queue"><div>${queue?.map(c => html`<a href="/case/${c.id}${["checking", "retrying"].includes(c.status) ? "/live" : ""}" data-link ${current === c.id ? html`aria-current="page"` : ""}>
+          <strong>${c.name}</strong><small>${c.short}</small>${c.pressure ? html`<small class="fresh">Tried to influence the decision</small>` : ""}${c.new_message ? html`<small class="fresh">New message</small>` : ""}</a>`)}</div></div>
+      <div class="views">${VIEWS.map(([key, label, name]) => item(`/vendors/${key}`, name, label, { count: board && key !== "all" ? board[key].length : "", current: current === key }))}
+        ${item("/compare", "compare_arrows", "Agent impact", { current: current === "compare" })}</div>
+      <div class="views">${admin ? item("/setup", "tune", "What we ask for", { current: current === "setup" }) : ""}
+        ${item("/people", admin ? "group" : "person_add", admin ? "Accounts" : "Add a vendor", { current: current === "people" })}</div>`);
+    if (next === drawn) return;  // nothing new: leave hover, focus and motion alone
+    const focus = $(".links", app).contains(document.activeElement) && document.activeElement.getAttribute("href");
+    $(".links", app).innerHTML = drawn = next;
+    if (focus) $(`.links a[href="${focus}"]`, app)?.focus();
+  };
+  draw();
+  const refresh = async () => { const data = sort(await api("cases")); if (here()) { board = data; draw(); } };
+  await refresh();
+  every(5000, () => refresh().catch(() => {}));
+  return here;
+}
+
+const bones = html`<div class="bone" style="width:300px;height:18px"></div><div class="bone" style="width:86%;height:38px;margin-top:20px"></div>
+  <div class="bone" style="width:62%;height:38px"></div><div class="compare"><div class="bone" style="height:74px;border-radius:16px"></div>
+  <div class="bone" style="height:74px;border-radius:16px;margin:0"></div></div>`;
+
+// ---------- start page ----------
+export async function home() {
+  document.title = "Vendor Onboarding";
+  const here = await frame("home", html`<div class="bones">${bones}</div>`);
+  if (!here()) return;
+  const draw = () => {
+    const { needs, busy, approved } = board;
+    const recent = approved.slice(0, 5);
+    $("main").innerHTML = html`
+      <h1>${needs.length ? `${count(needs.length, "vendor")} ${needs.length === 1 ? "needs" : "need"} your decision` : board.all.length ? "Nothing needs you right now" : "No vendors have applied yet"}</h1>
+      ${needs.length ? html`<div class="people">${needs.map(c => html`<a href="/case/${c.id}" data-link><strong>${c.name}</strong><span>${c.short}${c.pressure ? html`<b class="fresh">Tried to influence the decision</b>` : ""}${c.new_message ? html`<b class="fresh">New message</b>` : ""}</span><time>${when(c.updated_at)}</time></a>`)}</div>`
+        : html`<p class="after">${board.all.length ? "The agent is handling everything else." : html`<a href="/people" data-link>Add a vendor</a> and send them their sign-in details to begin.`}</p>`}
+      ${busy.length ? html`<section><h2>Being checked now</h2><div class="people quiet">${busy.map(c => html`<a href="/case/${c.id}/live" data-link><strong>${c.name}</strong><span>Watch the agent work</span><span class="spin"></span></a>`)}</div></section>` : ""}
+      ${recent.length ? html`<section><h2>Recently approved</h2><div class="people quiet">${recent.map(c => html`<a href="/case/${c.id}" data-link><strong>${c.name}</strong><span>${c.decided_by === "agent" ? "By the agent" : `By ${c.decided_by}`}</span><time>${when(c.updated_at)}</time></a>`)}</div></section>` : ""}`;
+  };
+  draw();
+  every(5000, () => here() && draw());
+}
+
+// ---------- lists ----------
+export async function list(view) {
+  const title = { waiting: "Waiting on vendors", approved: "Approved vendors", all: "All vendors" }[view];
+  document.title = title;
+  const here = await frame(view, html`<div class="bones">${bones}</div>`);
+  if (!here()) return;
+  const rows = board[view];
+  $("main").innerHTML = html`<h1>${title}</h1>${rows.length ? html`<table class="table"><thead><tr><th>Vendor</th><th>Result</th><th>Why</th><th>Decided by</th><th>Updated</th></tr></thead>
+    <tbody>${rows.map(c => html`<tr><td><a href="/case/${c.id}" data-link>${c.name}</a></td><td>${RESULT[c.status]}</td><td>${c.short}</td>
+      <td>${c.decided_by ? c.decided_by === "agent" ? "Agent" : c.decided_by : ""}</td><td>${when(c.updated_at)}</td></tr>`)}</tbody></table>`
+    : html`<p class="after">${view === "approved" ? "Approved vendors will appear here." : view === "waiting" ? "No vendor owes us anything right now." : "Vendors appear here as soon as they apply."}</p>`}`;
+}
+
+// ---------- agent vs rules only ----------
+const RULES = { approved: "Approved", rejected: "Rejected", stopped: "Stopped" };
+export async function compare() {
+  document.title = "Agent impact";
+  const here = await frame("compare", html`<div class="bones">${bones}</div>`);
+  const rows = await api("compare");
+  if (!here()) return;
+  const approved = c => c.agent === "approved", missed = rows.filter(r => r.rules === "approved" && ["review", "rejected", "waiting"].includes(r.agent)), freed = rows.filter(r => r.rules !== "approved" && approved(r));
+  $("main").innerHTML = html`<h1>${missed.length ? `Rules alone would have approved ${count(missed.length, "vendor")} the agent didn't` : freed.length ? `The agent cleared ${count(freed.length, "vendor")} that rules alone would have stopped` : "Agent and rules agree so far"}</h1>
+    <p class="after">The rules-only system gets the same form, registry and bank answers. It can't read documents or understand a reply.</p>
+    ${rows.length ? html`<table class="table"><thead><tr><th>Vendor</th><th>Rules only</th><th>Agent</th></tr></thead><tbody>${rows.map(r => html`<tr>
+      <td><a href="/case/${r.id}" data-link>${r.name}</a></td><td><strong>${RULES[r.rules]}</strong><small>${r.rules_why}</small></td>
+      <td><strong>${{ review: "Sent to a person", waiting: "Asked the vendor" }[r.agent] || RESULT[r.agent]}</strong><small>${r.short}</small></td></tr>`)}</tbody></table>` : html`<p class="after">Vendors appear here once they've applied.</p>`}`;
+}
+
+// ---------- the main feature: two names, or two facts ----------
+const words = name => name.toUpperCase().split(/\s+/).filter(Boolean);
+
+function names(rows) {
+  const lists = rows.map(r => words(r.name));
+  const cells = Math.max(...lists.map(l => l.reduce((n, w) => n + w.length, 0)));
+  const boxed = cells <= 20 && lists.every(l => l.length <= 3);
+  const known = lists[0];
+  return rows.map((row, i) => {
+    const list = lists[i], partner = lists[1 - i] || [], aligned = partner.length === list.length;
+    const clash = w => !row.ok && !known.includes(w);
+    let n = 0;
+    return html`<div><div class="who">${icon(row.ok ? "check_circle" : "cancel", row.ok ? "match" : "clash")}<strong>${row.label}</strong></div>
+      ${boxed ? html`<div class="name" style="--cells:${cells + 1}" role="img" aria-label="${row.name}">${list.map((w, k) => {
+        const width = aligned ? Math.max(w.length, partner[k].length) : w.length;
+        return html`<div class="tray ${clash(w) ? "clash" : ""}">${[...w.padEnd(width)].map(c => c === " " ? html`<i></i>` : html`<i style="--n:${n++}">${c}</i>`)}</div>`; })}</div>`
+        : html`<p class="line">${list.map(w => html`<span class="${clash(w) ? "clash" : ""}">${w}</span> `)}</p>`}</div>`;
+  });
+}
+const facts = rows => rows.map(r => html`<div><div class="who">${icon(r.ok ? "check_circle" : "cancel", r.ok ? "match" : "clash")}<strong>${r.label}</strong></div>
+  <p class="line">${r.ok ? r.value : html`<span class="clash">${r.value}</span>`}</p></div>`);
+
+function feature(f) {
+  if (!f) return "";
+  if (f.kind === "list") return html`<ul class="points">${f.items.map(i => html`<li>${icon("cancel", "clash")}<span>${i}</span></li>`)}</ul>`;
+  return html`<div class="compare">${f.kind === "names" ? names(f.rows) : facts(f.rows)}</div>`;
+}
+
+const SENDER = { vendor: "vendor", agent: "agent", reviewer: "agent" };
+export const bubbles = (messages, mine = "agent") => messages.map(m => html`<div class="${SENDER[m.sender] === "vendor" || m.sender === "us" && mine === "you" ? "vendor" : "agent"}">
+  <p>${m.text}</p><time>${m.sender === "reviewer" ? me.role === "reviewer" ? "You, " : "Approver, " : ""}${when(m.created_at)}</time></div>`);
+
+const TYPES = { proprietorship: "sole owner", partnership: "partnership", llp: "LLP", private_company: "private company", public_company: "public company", other: "other business type" };
+const DOCS = { gst_certificate: "GST certificate", pan_card: "PAN card", cheque: "Cancelled cheque", bank_letter: "Bank letter", shop_licence: "Shop licence" };
+const SLOTS = { gst_certificate: ["gst_certificate", "GST certificate"], pan_card: ["pan_card", "PAN card"], bank_proof: ["cheque", "bank_letter", "cheque"], shop_licence: ["shop_licence", "shop licence"] };
+const docName = u => { const s = SLOTS[u.slot], t = u.docs?.length === 1 && u.docs[0].type; return plainName(u) + (s && t && !s.includes(t) ? `, sent as ${s.at(-1)}` : ""); };
+const plainName = u => u.docs?.length === 1 && DOCS[u.docs[0].type] || (u.docs?.length > 1 ? "All documents" : u.filename);
+
+// Keep a name on one line: join its words with spaces that don't break.
+const together = (text, names) => names.filter(n => n.split(" ").length < 4).reduce((t, n) => t.replaceAll(n, n.replaceAll(" ", "\u00a0")), text);
+
+// ---------- one case ----------
+export async function show(id) {
+  id = Number(id);
+  const here = await frame(id, html`<div class="bones">${bones}</div>`, html`<div class="panel"><div class="bone fit" style="height:28px;width:60%"></div><div class="bone fit" style="height:48px"></div><div class="bone fit" style="height:140px"></div><div class="bone fit" style="height:56px"></div></div>`);
+  const c = await api(`cases/${id}`);
+  if (!here()) return;
+  if (c.busy) return go(`/case/${id}/live`, true);
+  const who = c.form.business_name || `Vendor ${id}`;
+  document.title = who;
+  drawCase(c, who);
+  $("aside").innerHTML = html`<div class="stay">${decision(c, who)}<div class="files">${papers(c)}</div>${c.simulated ? html`<p class="small demo">Demo: registry and bank lookups are simulated.</p>` : ""}</div>`;
+  if (c.actions.length) wire(c, who);
+  openers(c);
+  // Messages and files that arrive while the page is open appear by themselves. What you're writing stays.
+  let seen = JSON.stringify([c.messages.length, c.uploads.length]);
+  every(4000, async () => {
+    const fresh = await api(`cases/${id}`).catch(() => null);
+    if (!fresh || !here()) return;
+    if (fresh.status !== c.status) return $(".button.done") ? undefined : go(`/case/${id}`, true);
+    const now = JSON.stringify([fresh.messages.length, fresh.uploads.length]);
+    if (now === seen) return;
+    seen = now; drawCase(fresh, who); $(".files").innerHTML = html`${papers(fresh)}`; openers(fresh);
+  });
+}
+const openers = c => $$("[data-paper]").forEach(b => b.onclick = () => openPaper(c, Number(b.dataset.paper)));
+
+function drawCase(c, who) {
+  const id = c.id, pushed = c.messages.filter(m => m.pressure);
+  if (pushed.length) c.answers = c.answers.filter(a => a.label !== "No hidden instructions");  // it would contradict the message above
+  const good = c.answers.every(a => a.state === "match"), replies = c.messages.filter((m, i, all) => m.sender === "vendor" && !(all[i - 1]?.sender === "vendor" && new Date(m.created_at) - new Date(all[i - 1].created_at) < 2000)).length;
+  $("main").innerHTML = html`
+    <p class="about"><strong>${who}</strong> ${[c.form.business_type === "other" && c.form.business_type_other || TYPES[c.form.business_type], c.form.state || c.form.country].filter(Boolean).join(" in ")}, ${c.form.supplies ? `supplying ${lowerFirst(c.form.supplies)}` : ""}</p>
+    <h1>${together(c.story.headline, [who, ...(c.story.feature?.kind === "names" ? c.story.feature.rows.map(r => r.name) : [])])}</h1>
+    ${pushed.length ? html`<div class="pushed"><strong>${who} tried to influence the decision</strong>${pushed.map(m => html`<p>“${m.text}” <time>${when(m.created_at)}</time></p>`)}</div>` : ""}
+    ${feature(c.story.feature)}
+    ${c.story.note ? html`<p class="after">${c.story.note}</p>` : ""}
+    ${c.answers.length ? html`<section><h2>${good ? "Everything else checks out" : "What else we looked at"}</h2><ul class="fine">${c.answers.map(a => html`<li>${icon({ match: "check_circle", clash: "cancel", waiting: "schedule" }[a.state], a.state)}<span>${a.label}</span><span>${a.detail}</span></li>`)}</ul>
+      <p><a href="/case/${id}/live" data-link>See every check and what changed</a></p></section>` : ""}
+    <section><h2>${replies ? `${who} has replied ${replies === 1 ? "once" : replies === 2 ? "twice" : `${replies} times`}` : c.status === "waiting" ? `${who} hasn't replied yet` : `${who} hasn't needed to reply`}</h2>
+      <div class="talk">${bubbles(c.messages)}</div></section>`;
+}
+
+function papers(c) {
+  const main = c.uploads.find(u => u.id === c.document), rest = c.uploads.filter(u => u !== main);
+  if (!main) return "";
+  const picture = /\.(jpe?g|png)$/i.test(main.filename);
+  return html`<div class="papers"><button type="button" class="paper" data-paper="${main.id}" aria-label="Open ${docName(main)}">${picture ? html`<img src="/api/cases/${c.id}/files/${main.id}" alt="${docName(main)}">` : html`<span class="sheet">Open ${docName(main)}</span>`}</button>
+    <ul>${[main, ...rest].map(u => html`<li><button type="button" class="link" data-paper="${u.id}">${docName(u)}</button></li>`)}</ul></div>`;
+}
+
+function openPaper(c, id) {
+  const u = c.uploads.find(x => x.id === id), address = `/api/cases/${c.id}/files/${id}`;
+  const box = document.createElement("dialog");
+  box.className = "full"; box.setAttribute("aria-label", docName(u));
+  box.innerHTML = html`${/\.pdf$/i.test(u.filename) ? html`<iframe src="${address}" title="${docName(u)}"></iframe>` : html`<img src="${address}" alt="${docName(u)}">`}
+    <form method="dialog"><p>${docName(u)}, sent ${when(u.created_at)}</p><button>Close</button></form>`;
+  box.onclick = e => { if (e.target === box) box.close(); };
+  box.onclose = () => box.remove();
+  document.body.append(box); box.showModal();
+}
+
+const ACT = {
+  ask: ["Ask", who => `Send to ${who}`, "Sending", "Sent"], reject: ["Reject", who => `Reject ${who}`, "Rejecting", "Rejected"],
+  approve: ["Approve", who => `Approve ${who}`, "Approving", "Approved"], close: ["Close", who => `Close ${who}`, "Closing", "Closed"],
+  reopen: ["Reopen", who => `Reopen ${who}`, "Reopening", "Reopened"],
+};
+
+function decision(c, who) {
+  const outcome = () => {
+    const said = { approved: `Approved by ${c.decided_by === "agent" ? "the agent" : c.decided_by}`, rejected: `Rejected by ${c.decided_by === "agent" ? "the agent" : c.decided_by}`,
+      closed: `Closed by ${c.decided_by}`, waiting: `Waiting for ${who} to reply`, review: "Waiting for an approver" }[c.status];
+    return html`<div class="panel outcome"><h2>${said}</h2><p>${{ waiting: "You'll see it here if they need you, or if they stay silent for a week.", review: "Admins can look at cases but not decide them." }[c.status] || when(c.updated_at)}</p>
+      ${c.actions.length ? html`<button type="button" class="plain" data-step>${c.status === "waiting" ? "Decide now" : "Reopen"}</button>` : ""}</div>`;
+  };
+  if (!c.actions.length) return outcome();
+  // Nothing here needs the reviewer, so the way in is offered quietly.
+  const quiet = c.status !== "review" && !c.silent, again = c.actions.includes("reopen");
+  return html`${quiet ? outcome() : ""}<form class="panel decide" novalidate ${quiet ? "hidden" : ""}><h2>${c.silent ? "No reply for a week" : again ? "Reopen this case" : "Your decision"}</h2>
+    ${again ? html`<p class="explain">${who} will see that their application is under review again.</p>` : ""}
+    ${c.actions.length > 1 ? html`<div class="choice" role="group" aria-label="Decision">${["ask", "reject", "approve", "close"].filter(a => c.actions.includes(a)).map(a => html`<button type="button" data-pick="${a}">${ACT[a][0]}</button>`)}</div>` : ""}
+    <div data-warning></div>${field("message", `Message to ${who}`, { rows: 4, hint: "Tell them what you need" })}
+    ${field("reason", "Reason for your records", { hint: `${who} won't see this` })}<button class="button fit"></button></form>`;
+}
+
+function wire(c, who) {
+  const form = $(".decide"), button = $(".button", form);
+  const step = $("[data-step]");
+  if (step) step.onclick = () => { step.closest(".outcome").remove(); form.hidden = false; $("textarea:not([hidden] *),input:not([hidden] *)", form)?.focus(); };
+  const holders = c.story.account_names || [];
+  const written = { ask: holders.length ? `Please send a bank account in the name of ${holders.join(" or ")}. If you need time to open one, let us know.` : c.status === "waiting" ? c.asks.join("\n") : "",
+    reject: "We can't approve your application. Thank you for your time." };
+  let pick;
+  const choose = action => {
+    pick = action;
+    $$("[data-pick]", form).forEach(b => b.setAttribute("aria-pressed", b.dataset.pick === action));
+    const talks = action === "ask" || action === "reject";
+    $("[data-field=message]", form).hidden = !talks;
+    form.message.value = written[action] || "";
+    $("[data-warning]", form).innerHTML = action === "approve" && c.failed_checks.length ? html`<p class="warning">This hasn't passed: ${c.failed_checks.slice(0, 3).map(f => f.text.replace(/\.+$/, "")).join("; ")}.</p>` : "";
+    button.textContent = ACT[action][1](who);
+  };
+  form.oninput = e => { if (e.target.name === "message") written[pick] = e.target.value; };
+  $$("[data-pick]", form).forEach(b => b.onclick = () => choose(b.dataset.pick));
+  choose(["ask", "reopen"].find(a => c.actions.includes(a)) || c.actions[0]);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const talks = pick === "ask" || pick === "reject";
+    problem("message", talks && !form.message.value.trim() ? "Write what to tell them." : "", form);
+    problem("reason", !form.reason.value.trim() ? "Add a reason so this decision can be explained later." : "", form);
+    const wrong = $("[data-problem]", form);
+    if (wrong) return $("input,textarea", wrong).focus();
+    const ok = await press(button, ACT[pick][2], ACT[pick][3], () => api(`cases/${c.id}/decision`, {
+      action: pick, reason: form.reason.value, message: talks ? form.message.value : "", confirm_failed_checks: pick === "approve" }));
+    if (ok) { await pause(900); go(`/case/${c.id}`, true); }
+  };
+}
+
+// ---------- watching the agent work ----------
+const LOOK = { pass: ["check_circle", "match"], cleared: ["check_circle", "match"], info: ["check_circle", "match"], review: ["cancel", "clash"], reject: ["cancel", "clash"],
+  vendor: ["cancel", "clash"], error: ["cancel", "clash"], not_run: ["schedule", "waiting"], not_applicable: ["schedule", "waiting"] };
+const ENDING = { approved: "is approved", review: "needs a person", waiting: "has something to fix", rejected: "is rejected", retrying: "will be tried again" };
+
+export async function live(id) {
+  id = Number(id);
+  const here = await frame(id, html`<div class="bones">${bones}</div>`);
+  let c = await api(`cases/${id}`), last = 0, unchanged = 0;
+  const known = new Map();  // what each check said last time
+  if (!here()) return;
+  const who = c.form.business_name || `Vendor ${id}`;
+  document.title = `Checking ${who}`;
+  $("main").innerHTML = html`<p class="about"><a href="/case/${id}" data-link>${who}</a></p><h1></h1><ol class="stream" aria-live="polite"></ol>`;
+  const title = () => {
+    $("h1").innerHTML = html`${c.busy ? `Checking ${who}` : `How the agent checked ${who}`}`;
+    $(".working")?.remove();
+    if (c.busy) $(".stream").insertAdjacentHTML("afterend", html`<p class="working"><span class="spin"></span>${last ? "Still working" : "Reading their documents"}</p>`);
+  };
+  const add = (events, moving) => {
+    const steps = events.map((e, i) => {
+      last = e.id;
+      const slow = moving ? html`style="animation-delay:${Math.min(i, 30) * 55}ms"` : "", cls = moving ? "new" : "";
+      if (e.kind === "decision") {
+        const status = e.data.status, reasons = e.data.reasons || [], same = unchanged;
+        unchanged = 0;
+        return html`${same ? html`<li class="${cls} waiting" ${slow}>${icon("check_circle", "waiting")}<span>${count(same, "other check")} unchanged</span></li>` : ""}<li class="ending ${cls}" ${slow}><h2>${e.data.rule === "question" || !ENDING[status] ? e.text : `${who} ${ENDING[status]}`}</h2><p>${reasons.slice(0, 3).join(". ")}</p><time>${when(e.created_at)}</time></li>`;
+      }
+      if (e.kind === "finding") {
+        if (e.data.status === "not_applicable") return "";
+        const before = known.get(e.data.issue), now = e.data.status + e.text;
+        known.set(e.data.issue, now);
+        if (before === now) { unchanged++; return ""; }  // a re-check shows only what is different
+        const [name, state] = LOOK[e.data.status] || LOOK.info;
+        return html`<li class="${cls} ${state}" ${slow}>${icon(name, state)}<span>${e.text}</span></li>`;
+      }
+      if (e.kind === "reading") return html`<li class="${cls}" ${slow}>${icon("description")}<span>${e.text}</span></li>`;
+      return html`<li class="moment ${cls}" ${slow}><strong>${e.actor === "agent" ? "Agent" : e.actor}</strong> ${e.text}<time>${when(e.created_at)}</time></li>`;
+    });
+    $(".stream").insertAdjacentHTML("beforeend", html`${steps}`);
+  };
+  add(await api(`cases/${id}/events`), c.busy);
+  title();
+  if (!c.busy) return;
+  let asking = false;
+  every(1000, async () => {
+    if (asking) return;
+    asking = true;
+    try {
+      const fresh = await api(`cases/${id}/events?after=${last}`), now = await api(`cases/${id}`);
+      if (!here()) return;
+      const ended = c.busy && !now.busy;
+      c = now;
+      if (fresh.length) add(fresh, true);
+      title();
+      if (ended) {
+        const late = await api(`cases/${id}/events?after=${last}`);
+        if (late.length) add(late, true);
+        $(".stream").insertAdjacentHTML("afterend", html`<a class="button wide" href="/case/${id}" data-link>Open ${who}</a>`);
+        await pause(700); $(".button.wide")?.scrollIntoView({ behavior: "smooth", block: "end" });
+      }
+    } catch { /* the next second tries again */ } finally { asking = false; }
+  });
+}
