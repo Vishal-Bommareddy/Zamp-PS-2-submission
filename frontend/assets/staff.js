@@ -172,7 +172,7 @@ function drawCase(c, who) {
     ${pushed.length ? html`<div class="pushed"><strong>${who} tried to influence the decision</strong>${pushed.map(m => html`<p>“${m.text}” <time>${when(m.created_at)}</time></p>`)}</div>` : ""}
     ${feature(c.story.feature)}
     ${c.story.note ? html`<p class="after">${c.story.note}</p>` : ""}
-    ${c.answers.length ? html`<section><h2>${good ? "Everything else checks out" : "What else we looked at"}</h2><ul class="fine">${c.answers.map(a => html`<li>${icon({ match: "check_circle", clash: "cancel", waiting: "schedule" }[a.state], a.state)}<span>${a.label}</span><span>${a.detail}</span></li>`)}</ul>
+    ${c.answers.length ? html`<section><h2>${good ? "Everything else checks out" : "What else we looked at"}</h2><ul class="fine">${c.answers.map(a => html`<li>${icon({ match: "check_circle", clash: "cancel", waiting: "schedule" }[a.state], a.state)}<span>${a.label}</span><span>${a.detail}${a.link ? html`. <a href="/case/${a.link}" data-link>Open their case</a>` : ""}</span></li>`)}</ul>
       <p><a href="/case/${id}/live" data-link>See every check and what changed</a></p></section>` : ""}
     <section><h2>${replies ? `${who} has replied ${replies === 1 ? "once" : replies === 2 ? "twice" : `${replies} times`}` : c.status === "waiting" ? `${who} hasn't replied yet` : `${who} hasn't needed to reply`}</h2>
       <div class="talk">${bubbles(c.messages)}</div></section>`;

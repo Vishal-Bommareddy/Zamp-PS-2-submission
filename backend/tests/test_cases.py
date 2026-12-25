@@ -740,6 +740,41 @@ def test_a_vendors_own_earlier_application_is_not_a_stranger(bench):
     assert status == "approved" and bench.view(second)["linked"] == [first]
 
 
+def known(bench, case_id):
+    return next(a for a in bench.view(case_id)["answers"] if a["label"] in ("New to us", "Same company", "Shares details"))
+
+
+def test_one_company_in_two_states_says_so_on_both_pages(bench):
+    _, first, _ = bench.submit(VENDORS["V1"])
+    assert known(bench, first)["detail"] == "No other vendor shares their details"
+    _, second, status = bench.submit(VENDORS["V11"])
+    assert status == "approved"
+    for page, other, state in ((first, second, "Maharashtra"), (second, first, "Karnataka")):
+        row = known(bench, page)
+        assert (row["label"], row["state"], row["link"]) == ("Same company", "match", other)
+        assert row["detail"] == f"Also registered in {state}, with the same PAN and bank account"
+    names = {c["id"]: c["name"] for c in bench.cases.dashboard()["approved"]}
+    assert names == {first: "Nilgiri Office Supplies (Karnataka)", second: "Nilgiri Office Supplies (Maharashtra)"}
+    assert {c["name"] for c in bench.cases.compare()} == set(names.values())
+
+
+def test_an_approved_vendor_shows_a_stranger_who_later_gave_the_same_account(bench):
+    _, first, _ = bench.submit(VENDORS["V1"])
+    _, second, status = bench.submit(VENDORS["V8"])
+    assert status == "review"
+    row = known(bench, first)
+    assert (row["label"], row["state"], row["link"]) == ("Shares details", "clash", second)
+    assert row["detail"] == "Blue Hill Traders gave the same bank account"
+    assert bench.view(first)["status"] == "approved"
+
+
+def test_a_vendors_own_earlier_try_is_not_another_vendor(bench):
+    user, first, _ = bench.submit(VENDORS["V7"])
+    bench.lookups.data["gst"]["07AAECT0000Q1ZG"]["status"] = "active"
+    _, second, _ = bench.submit(VENDORS["V7"], user)
+    assert known(bench, second)["label"] == "New to us"
+
+
 def test_an_old_rejection_cannot_be_reopened_beside_a_new_application(bench):
     user, first, _ = bench.submit(VENDORS["V7"])
     assert bench.view(first)["actions"] == ["reopen"]

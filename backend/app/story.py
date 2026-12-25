@@ -257,7 +257,24 @@ def _plain(f, who, run, case):
     return {"headline": headline, "note": "", "feature": {"kind": "list", "items": items}}
 
 
-def answers(run: dict | None, lead: dict | None, names_shown: bool = False, listed: bool = False) -> list[dict]:
+def shared_details(related: list[dict]) -> dict | None:
+    """Who else has these details today. Worked out when the page opens, because the other vendor may have applied later."""
+    others = [r for r in related if not r["own"]]
+    for r in others:  # a different business with something that should be this vendor's alone
+        if r["same_id"] and r["status"] not in ("rejected", "closed"):
+            return {"label": "Shares details", "state": "clash", "link": r["id"], "detail": f"{r['name']} applied with the same registration number"}
+        if r["same_account"] and not r["same_pan"]:
+            return {"label": "Shares details", "state": "clash", "link": r["id"], "detail": f"{r['name']} gave the same bank account"}
+    for r in others:
+        if r["same_pan"] and not r["same_id"]:
+            where = f" in {r['state']}" if r["state"] else ""
+            return {"label": "Same company", "state": "match", "link": r["id"],
+                    "detail": f"Also registered{where}, with the same PAN{' and bank account' if r['same_account'] else ''}"}
+    return None
+
+
+def answers(run: dict | None, lead: dict | None, names_shown: bool = False, listed: bool = False,
+            related: list[dict] = ()) -> list[dict]:
     """The other questions, each with one plain answer. `listed`: the page already lists every problem."""
     out = []
     for key, label, checks in QUESTIONS:
@@ -270,6 +287,9 @@ def answers(run: dict | None, lead: dict | None, names_shown: bool = False, list
         if bad and listed:
             continue
         waiting = [f for f in found if f["status"] == "not_run"]
+        if key == "known" and not waiting and (shared := shared_details(related)):
+            out.append(shared)
+            continue
         state = "clash" if bad else "waiting" if waiting else "match"
         out.append({"label": label, "state": state, "detail": bad[0]["text"] if bad else
                     "Not checked yet" if waiting else _good_detail(key, found)})

@@ -2,6 +2,7 @@
 import logging
 import re
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -588,15 +589,38 @@ class Cases:
         return db.execute("SELECT 1 FROM messages WHERE case_id = ? AND sender = 'vendor' AND id > ? LIMIT 1",
                           [case["id"], max(began, case["message_seen"])]).fetchone() is not None
 
+    @staticmethod
+    def _names(db) -> dict[int, str]:
+        """What to call each case in a list. Two with the same name also show their state."""
+        rows = {r["id"]: as_dict(r)["form"] for r in db.execute("SELECT * FROM cases")}
+        plain = {i: f.get("business_name") or f"Case {i}" for i, f in rows.items()}
+        same = Counter(n.casefold() for n in plain.values())
+        return {i: f"{n} ({rows[i]['state']})" if same[n.casefold()] > 1 and rows[i].get("state") else n
+                for i, n in plain.items()}
+
+    def _related(self, db, case) -> list[dict]:
+        """Every other case that has this one's confirmed PAN, bank account or registration number."""
+        out = []
+        for other in map(as_dict, db.execute("SELECT * FROM cases WHERE id != ? ORDER BY id", [case["id"]])):
+            same = {"same_pan": bool(case["pan"]) and case["pan"] == other["pan"],
+                    "same_account": bool(case["account"]) and case["account"] == other["account"],
+                    "same_id": bool(set(case["ids"]) & set(other["ids"]))}
+            if any(same.values()):
+                out.append(same | {"id": other["id"], "status": other["status"], "own": other["vendor_id"] == case["vendor_id"],
+                                   "name": other["form"].get("business_name") or f"Case {other['id']}",
+                                   "state": other["form"].get("state") or ""})
+        return out
+
     def dashboard(self) -> dict:
         groups = {"needs_attention": [], "approved": [], "in_progress": [], "finished": []}
         with self.db.open() as db:
+            names = self._names(db)
             for row in db.execute("SELECT * FROM cases ORDER BY updated_at DESC").fetchall():
                 case = as_dict(row)
                 silent = self._is_silent(case)
                 last = self._last_run(db, case["id"])
                 item = {
-                    "id": case["id"], "name": case["form"].get("business_name") or f"Case {case['id']}", "status": case["status"],
+                    "id": case["id"], "name": names[case["id"]], "status": case["status"],
                     "silent": silent, "updated_at": case["updated_at"], "decided_by": case["decided_by"],
                     "why": [f"No reply for {self.settings.silent_days} days"] if silent
                     else (last["reasons"] if last else []),
@@ -632,11 +656,12 @@ class Cases:
                 update(db, "cases", case_id, message_seen=newest or 0)
             others = {i: self._case(db, i)["form"].get("business_name") or f"Case {i}" for i in case["linked"]
                       if db.execute("SELECT 1 FROM cases WHERE id = ?", [i]).fetchone()}
+            related = self._related(db, case)
         lead, story = lead_problem(case, last), tell(case, last, others)
         shown = ("id", "status", "form", "setup", "asks", "decided_by", "attempts", "questions", "replies", "linked",
                  "waiting_since", "created_at", "updated_at")
         return {k: case[k] for k in shown} | {
-            "story": story, "answers": answers(last, lead, bool(story["feature"]), (story["feature"] or {}).get("kind") == "list"), "document": document_for(lead, uploads),
+            "story": story, "answers": answers(last, lead, bool(story["feature"]), (story["feature"] or {}).get("kind") == "list", related), "document": document_for(lead, uploads),
             "linked_names": others, "busy": case["status"] in BUSY,
             "silent": self._is_silent(case), "actions": self._actions(case) if can_act else [],
             "failed_checks": open_problems(last), "runs": runs, "uploads": uploads, "messages": messages,
@@ -647,12 +672,13 @@ class Cases:
         with self.db.open() as db:
             cases = [as_dict(r) for r in db.execute("SELECT * FROM cases ORDER BY id")]
             lasts = {c["id"]: self._last_run(db, c["id"]) for c in cases}
+            names = self._names(db)
         out, accounts = [], {}
         for case in cases:
             result, why = judge(case["form"], self.lookups, accounts)
             if case["account"]:
                 accounts.setdefault(case["account"], case["pan"])
-            out.append({"id": case["id"], "name": case["form"].get("business_name") or f"Case {case['id']}", "rules": result,
+            out.append({"id": case["id"], "name": names[case["id"]], "rules": result,
                         "rules_why": why, "short": short_reason(case, lasts[case["id"]]),
                         # what the agent said, even if an approver decided differently later
                         "agent": case["status"] if case["status"] in BUSY else (lasts[case["id"]] or case)["status"]})

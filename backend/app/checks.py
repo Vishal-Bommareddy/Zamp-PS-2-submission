@@ -713,7 +713,7 @@ def check_duplicates(keys: Keys, others: list[dict]) -> tuple[Finding, list[int]
 
     Returns the finding and the cases to link.
     """
-    linked, problems = [], []
+    linked, problems, branches = [], [], []
     for other in others:
         shared_ids = set(keys.ids) & set(other["ids"])
         same_pan = bool(keys.pan) and keys.pan == other["pan"]
@@ -722,6 +722,8 @@ def check_duplicates(keys: Keys, others: list[dict]) -> tuple[Finding, list[int]
             linked.append(other["id"])
         if other.get("own"):
             continue  # the vendor's own earlier application isn't a stranger
+        if same_pan and not shared_ids:
+            branches.append(f"case {other['id']}")
         if same_account and not same_pan:
             problems.append(f"case {other['id']} uses the same bank account with "
                             f"{'a different' if other['pan'] else 'an unconfirmed'} PAN")
@@ -731,4 +733,6 @@ def check_duplicates(keys: Keys, others: list[dict]) -> tuple[Finding, list[int]
         return Finding("H10", REVIEW, sentence(problems)), linked
     if not (keys.pan or keys.account or keys.ids):
         return Finding("H10", NOT_RUN, "Nothing confirmed to compare yet"), linked
+    if branches:  # one PAN is one company, and it needs a GSTIN for each state
+        return Finding("H10", PASS, f"Same company as {', '.join(branches)}: the PAN is the same"), linked
     return Finding("H10", PASS, "No conflict with another case"), linked
