@@ -1,4 +1,4 @@
-"""Sample vendors, the flexible setup, reviewer actions and the awkward moments."""
+"""Sample vendors, the flexible setup, approver actions and the awkward moments."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import timedelta
@@ -14,7 +14,7 @@ from app.form_setup import FLEXIBLE, BusinessProof, CustomItem, FormSetup
 from samples.run import Bench, play
 from samples.vendors import SCENARIOS, VENDORS, bank, doc
 
-REVIEWER = {"id": 0, "uid": "reviewer", "role": "reviewer"}
+APPROVER = {"id": 0, "uid": "approver", "role": "approver"}
 
 
 @pytest.fixture
@@ -191,7 +191,7 @@ def test_orders_stay_flagged_after_the_file_is_replaced(bench):
     sample["files"]["gst_certificate"] = [doc("unknown", True)]
     user, case_id, status = bench.submit(sample)
     assert status == "review"
-    bench.cases.decide_as_reviewer(REVIEWER, case_id, "ask", "Need the certificate", "Please send it")
+    bench.cases.decide_as_approver(APPROVER, case_id, "ask", "Need the certificate", "Please send it")
     good = {"gst_certificate": [doc("gst_certificate", gstin="24AADCM0000P1ZU",
                                     legal_name="Mahi Textiles Private Limited")]}
     assert bench.reply(user, case_id, files=good) == "review"
@@ -242,50 +242,50 @@ def test_can_apply_again_after_rejection(bench):
     assert bench.view(second)["linked"] == [first]
 
 
-# ---------- reviewer ----------
+# ---------- approver ----------
 
 def test_approving_a_failed_check_needs_a_reason_and_confirmation(bench):
     _, case_id, _ = bench.submit(VENDORS["V9"])
-    act = bench.cases.decide_as_reviewer
+    act = bench.cases.decide_as_approver
     with pytest.raises(CaseError, match="reason"):
-        act(REVIEWER, case_id, "approve", "")
+        act(APPROVER, case_id, "approve", "")
     with pytest.raises(CaseError, match="suspended"):
-        act(REVIEWER, case_id, "approve", "Spoke to them")
-    assert act(REVIEWER, case_id, "approve", "Spoke to them", confirm_failed_checks=True) == "approved"
+        act(APPROVER, case_id, "approve", "Spoke to them")
+    assert act(APPROVER, case_id, "approve", "Spoke to them", confirm_failed_checks=True) == "approved"
     log = bench.cases.events(case_id)[-1]
-    assert log["actor"] == "reviewer" and log["data"]["agent_result"]["status"] == "review"
+    assert log["actor"] == "approver" and log["data"]["agent_result"]["status"] == "review"
     assert [e["milestone"] for e in bench.view(case_id)["emails"]] == ["review", "approved"]
 
 
-def test_a_reviewer_can_undo_any_decision(bench):
-    act = bench.cases.decide_as_reviewer
+def test_a_approver_can_undo_any_decision(bench):
+    act = bench.cases.decide_as_approver
     _, case_id, _ = bench.submit(VENDORS["V7"])
-    assert act(REVIEWER, case_id, "reopen", "Registry was wrong") == "review"
-    assert act(REVIEWER, case_id, "reject", "It wasn't wrong", "Sorry, we can't proceed") == "rejected"
-    assert act(REVIEWER, case_id, "reopen", "Clicked by mistake") == "review"
-    assert act(REVIEWER, case_id, "close", "No longer needed") == "closed"
+    assert act(APPROVER, case_id, "reopen", "Registry was wrong") == "review"
+    assert act(APPROVER, case_id, "reject", "It wasn't wrong", "Sorry, we can't proceed") == "rejected"
+    assert act(APPROVER, case_id, "reopen", "Clicked by mistake") == "review"
+    assert act(APPROVER, case_id, "close", "No longer needed") == "closed"
     assert "didn't hear" not in last_message(bench, case_id)
-    assert act(REVIEWER, case_id, "reopen", "Needed after all") == "review"
+    assert act(APPROVER, case_id, "reopen", "Needed after all") == "review"
     with pytest.raises(CaseError, match="reason"):
-        act(REVIEWER, case_id, "close", " ")
+        act(APPROVER, case_id, "close", " ")
 
 
 def test_taking_back_an_approval_corrects_the_email(bench):
     user, case_id, status = bench.submit(VENDORS["V1"])
     assert status == "approved"
-    act = bench.cases.decide_as_reviewer
-    assert act(REVIEWER, case_id, "reopen", "Found out something new") == "review"
+    act = bench.cases.decide_as_approver
+    assert act(APPROVER, case_id, "reopen", "Found out something new") == "review"
     first, second = [e["subject"] for e in bench.view(case_id)["emails"]]
     assert first.endswith("is clear to proceed") and second.endswith("is on hold")
     assert bench.cases.vendor_view(user)["status"] == "Under review"
-    assert act(REVIEWER, case_id, "approve", "Fine after all") == "approved"
+    assert act(APPROVER, case_id, "approve", "Fine after all") == "approved"
 
 
 @pytest.mark.parametrize("action, expected", [("approve", "approved"), ("reject", "rejected"), ("ask", "waiting"), ("close", "closed")])
-def test_a_reviewer_can_step_in_while_we_wait_for_the_vendor(bench, action, expected):
+def test_a_approver_can_step_in_while_we_wait_for_the_vendor(bench, action, expected):
     user, case_id, status = bench.submit(VENDORS["V3"])
     assert status == "waiting"
-    act = lambda **more: bench.cases.decide_as_reviewer(REVIEWER, case_id, action, "My call", "A message", **more)
+    act = lambda **more: bench.cases.decide_as_approver(APPROVER, case_id, action, "My call", "A message", **more)
     if action == "approve":  # still told what hasn't passed
         with pytest.raises(CaseError, match="haven't passed"):
             act()
@@ -299,12 +299,12 @@ def test_nobody_decides_while_the_agent_is_checking(bench):
     case_id = bench.cases.submit(bench.new_vendor(), VENDORS["V1"]["form"], bench.files(VENDORS["V1"]["files"]))
     assert bench.view(case_id)["actions"] == []
     with pytest.raises(CaseError):
-        bench.cases.decide_as_reviewer(REVIEWER, case_id, "reject", "Too early", "Sorry")
+        bench.cases.decide_as_approver(APPROVER, case_id, "reject", "Too early", "Sorry")
 
 
-def test_after_a_reviewer_asks_the_case_comes_back_to_them(bench):
+def test_after_a_approver_asks_the_case_comes_back_to_them(bench):
     user, case_id, _ = bench.submit(VENDORS["V4"])
-    bench.cases.decide_as_reviewer(REVIEWER, case_id, "ask", "Unsure", "Do you have a trade licence?")
+    bench.cases.decide_as_approver(APPROVER, case_id, "ask", "Unsure", "Do you have a trade licence?")
     assert bench.view(case_id)["status"] == "waiting"
     assert bench.reply(user, case_id, changes={"supplies": "Catering"}) == "review"
 
@@ -316,7 +316,7 @@ def test_silent_vendor_is_flagged_not_closed(bench):
         db.execute("UPDATE cases SET waiting_since = ?", [stamp(now() - timedelta(days=8))])
     flagged = bench.cases.dashboard()["needs_attention"]
     assert [c["id"] for c in flagged] == [case_id] and flagged[0]["status"] == "waiting"
-    assert bench.cases.decide_as_reviewer(REVIEWER, case_id, "close", "No answer") == "closed"
+    assert bench.cases.decide_as_approver(APPROVER, case_id, "close", "No answer") == "closed"
 
 
 def test_milestone_emails_only(bench):
@@ -474,7 +474,7 @@ def test_each_milestone_email_is_sent_once(bench):
     [(subject, body)] = bench.cases.mailer.sent
     assert subject == "Crestline Ventures needs your decision"
     assert "Laptops" in body and f"https://demo.example/case/{case_id}" in body and "simulated" in body
-    bench.cases.decide_as_reviewer(REVIEWER, case_id, "approve", "Checked by phone", confirm_failed_checks=True)
+    bench.cases.decide_as_approver(APPROVER, case_id, "approve", "Checked by phone", confirm_failed_checks=True)
     bench.cases.send_emails(case_id)
     assert bench.cases.mailer.sent[-1][0] == "Crestline Ventures is clear to proceed"
 
@@ -547,7 +547,7 @@ def test_a_missing_required_proof_goes_to_a_person_not_in_circles(bench, must, f
         assert form["no_proof_reason"] in str(bench.view(case_id)["runs"][-1]["reasons"])
 
 
-def test_the_reviewer_sees_an_unusual_business_type(bench):
+def test_the_approver_sees_an_unusual_business_type(bench):
     sample = deepcopy(VENDORS["V1"])
     sample["form"] |= {"business_type": "other", "business_type_other": "Charitable trust", "pan": "AAATN0000A",
                        "gstin": "", "no_proof_reason": "Trusts like ours are exempt"}
@@ -565,7 +565,7 @@ def test_an_incomplete_email_is_refused(bench, email):
 
 # ---------- writing during a review ----------
 
-def waiting_reviewer(bench):
+def waiting_approver(bench):
     return bench.cases.dashboard()["needs_attention"][0]
 
 
@@ -593,36 +593,36 @@ def test_an_answer_never_changes_the_decision_or_arrives_after_it(bench):
     assert "can't change the result" in last_message(bench, case_id)
     assert "tried to influence the decision" in str(bench.cases.events(case_id))
     bench.cases.reply(user, case_id, "Any news?")
-    bench.cases.decide_as_reviewer(REVIEWER, case_id, "reject", "Not a supplier", "Sorry, not this time")
+    bench.cases.decide_as_approver(APPROVER, case_id, "reject", "Not a supplier", "Sorry, not this time")
     bench.cases.answer_during_review(case_id)
     assert last_message(bench, case_id) == "Sorry, not this time"
 
 
-def test_the_reviewer_is_told_until_they_open_it(bench):
+def test_the_approver_is_told_until_they_open_it(bench):
     user, case_id, _ = bench.submit(VENDORS["V4"])
-    assert not waiting_reviewer(bench)["new_message"]
+    assert not waiting_approver(bench)["new_message"]
     bench.cases.reply(user, case_id, "How long?")
-    assert waiting_reviewer(bench)["new_message"]
+    assert waiting_approver(bench)["new_message"]
     bench.cases.full_view(case_id, can_act=False)  # an admin looking doesn't clear it
-    assert waiting_reviewer(bench)["new_message"]
+    assert waiting_approver(bench)["new_message"]
     bench.cases.full_view(case_id, can_act=True)
-    assert not waiting_reviewer(bench)["new_message"]
+    assert not waiting_approver(bench)["new_message"]
     bench.cases.reply(user, case_id, "Still there?")
-    assert waiting_reviewer(bench)["new_message"]
+    assert waiting_approver(bench)["new_message"]
 
 
 def test_replies_before_the_review_are_not_new_messages(bench):
     user, case_id, _ = bench.submit(VENDORS["V3"])
     for _ in range(2):
         bench.reply(user, case_id, "He's my brother")
-    assert not waiting_reviewer(bench)["new_message"]
+    assert not waiting_approver(bench)["new_message"]
 
 
 @pytest.mark.parametrize("name, expected", [("V4", "review"), ("V3", "review")])  # during a review, and before one
-def test_a_bribe_is_shown_to_the_reviewer_in_the_vendors_words(bench, name, expected):
+def test_a_bribe_is_shown_to_the_approver_in_the_vendors_words(bench, name, expected):
     user, case_id, _ = bench.submit(VENDORS[name])
     assert bench.reply(user, case_id, "I will give you money if you pass this") == expected
-    assert waiting_reviewer(bench)["pressure"]
+    assert waiting_approver(bench)["pressure"]
     assert [m["text"] for m in bench.view(case_id)["messages"] if m["pressure"]] == ["I will give you money if you pass this"]
     assert "pressure" not in str(bench.cases.vendor_view(user))
 
@@ -630,7 +630,7 @@ def test_a_bribe_is_shown_to_the_reviewer_in_the_vendors_words(bench, name, expe
 def test_an_ordinary_question_is_not_called_pressure(bench):
     user, case_id, _ = bench.submit(VENDORS["V4"])
     bench.reply(user, case_id, "How long will this take?")
-    assert not waiting_reviewer(bench)["pressure"]
+    assert not waiting_approver(bench)["pressure"]
 
 
 def test_id_and_account_numbers_are_not_sent_with_the_form_text(bench):
@@ -746,10 +746,10 @@ def test_an_old_rejection_cannot_be_reopened_beside_a_new_application(bench):
     bench.submit(VENDORS["V7"], user)
     assert bench.view(first)["actions"] == []
     with pytest.raises(CaseError):
-        bench.cases.decide_as_reviewer(REVIEWER, first, "reopen", "Registry was wrong")
+        bench.cases.decide_as_approver(APPROVER, first, "reopen", "Registry was wrong")
 
 
-def test_the_reviewers_draft_never_offers_the_typed_name(bench):
+def test_the_approvers_draft_never_offers_the_typed_name(bench):
     sample = deepcopy(VENDORS["V3"])
     sample["form"]["business_name"] = "Vikas Verma"
     _, case_id, _ = bench.submit(sample)
@@ -764,12 +764,52 @@ def test_capitals_survive_in_a_headline(bench):
 
 def test_a_rejected_case_never_says_approved(bench):
     user, case_id, _ = bench.submit(VENDORS["V3"])
-    act = bench.cases.decide_as_reviewer
+    act = bench.cases.decide_as_approver
     for text in ("It's my brother's", "Please use it"):
         bench.reply(user, case_id, text)
-    act(REVIEWER, case_id, "ask", "Need the right account", "Please send your own account")
+    act(APPROVER, case_id, "ask", "Need the right account", "Please send your own account")
     own = bank("502741818113", "SUNITA VERMA", "SIMB0000103")
     assert bench.reply(user, case_id, changes=own["changes"], files=own["files"]) == "review"
-    act(REVIEWER, case_id, "reject", "Changed supplier", "Sorry, we can't proceed")
+    act(APPROVER, case_id, "reject", "Changed supplier", "Sorry, we can't proceed")
     story = bench.view(case_id)["story"]
     assert "passed every check" in story["headline"] and "Approved" not in story["note"]
+
+
+# ---------- vendors outside India ----------
+
+def abroad(bench, country, tax_id):
+    form = {k: VENDORS["V1"]["form"][k] for k in ("business_name", "business_type", "supplies", "email")}
+    return bench.submit({"form": form | {"country": country, "tax_id": tax_id}, "files": {}})
+
+
+def test_a_tax_number_from_the_wrong_country_is_asked_about(bench):
+    user, case_id, status = abroad(bench, "United Arab Emirates", "29AAACN0000A1ZH")
+    assert status == "waiting"
+    ask = bench.cases.vendor_view(user)["to_do"]
+    assert len(ask) == 1 and "an Indian GSTIN" in ask[0] and "the United Arab Emirates" in ask[0]
+    assert bench.view(case_id)["story"]["headline"].endswith("tax number doesn't fit the United Arab Emirates")
+    assert bench.reply(user, case_id, changes={"tax_id": "100000000000003"}) == "review"
+    story = bench.view(case_id)["story"]
+    assert story["headline"].endswith("is based in the United Arab Emirates") and "right format" in story["note"]
+    assert story["partial"]  # so the page never says "everything else checks out"
+
+
+def test_a_foreign_vendor_can_insist_or_turn_out_to_be_indian(bench):
+    user, case_id, _ = abroad(bench, "Singapore", "123")
+    bench.cases.reply(user, case_id, insist=["H12"])
+    assert bench.cases.process(case_id) == "review"
+    user, case_id, _ = abroad(bench, "Germany", "AAACN0000A")
+    assert bench.reply(user, case_id, changes={"country": "India"}) == "waiting"
+    assert "PAN" in str(bench.cases.vendor_view(user)["to_do"])
+
+
+def test_a_missing_tax_number_is_asked_for_and_never_approved(bench):
+    user, case_id, status = abroad(bench, "United States", "")
+    assert status == "waiting" and "tax number" in bench.cases.vendor_view(user)["to_do"][0]
+    assert abroad(bench, "United States", "12-3456789")[2] == "review"
+
+
+def test_the_same_foreign_number_twice_is_noticed(bench):
+    abroad(bench, "Singapore", "201912345K")
+    _, case_id, status = abroad(bench, "Singapore", "201912345K")
+    assert status == "review" and statuses(bench.view(case_id)["runs"][-1]["findings"], "H10") == {"review"}

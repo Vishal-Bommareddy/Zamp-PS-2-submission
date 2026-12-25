@@ -26,6 +26,7 @@ from .ids import GST_STATES
 from .lookups import SimulatedLookups
 from .mail import connect_mail
 from .settings import Settings
+from .tax_ids import COUNTRIES
 
 log = logging.getLogger(__name__)
 COOKIE, TICKET = "session", "guest"
@@ -52,7 +53,7 @@ class NewUser(BaseModel):
     role: str = "vendor"
 
 
-class ReviewerAction(BaseModel):
+class ApproverAction(BaseModel):
     action: str
     reason: str
     message: str = ""
@@ -75,10 +76,13 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
 
     @asynccontextmanager
     async def lifespan(_app):
-        for role in ("admin", "reviewer", "vendor"):  # demo accounts come from .env only
+        for role in ("admin", "approver", "vendor"):  # demo accounts come from .env only
             uid, password = os.getenv(f"{role.upper()}_UID"), os.getenv(f"{role.upper()}_PASSWORD")
             if uid and password and not accounts.exists(uid):
-                accounts.create(uid, role, password)
+                try:  # simple passwords are fine on a laptop, never on the live site
+                    accounts.create(uid, role, password, simple_ok=not settings.secure_cookie)
+                except AuthError as problem:
+                    log.error("The %s account from .env wasn't created: %s", role, problem)
         stopped_midway = cases.unfinished()
         if stopped_midway:
             Thread(target=lambda: [work_on(i) for i in stopped_midway], daemon=True).start()
@@ -134,8 +138,8 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
             return user
         return check
 
-    vendor, reviewer, admin = role("vendor"), role("reviewer"), role("admin")
-    staff = role("reviewer", "admin")
+    vendor, approver, admin = role("vendor"), role("approver"), role("admin")
+    staff = role("approver", "admin")
 
     # ---------- signing in ----------
 
@@ -222,7 +226,8 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         setup = cases.current_setup()
         return {"business_proof": setup.business_proof.model_dump(), "proof_labels": PROOF_LABELS,
                 "custom": [c.model_dump(include={"id", "label", "rule", "required"}) for c in setup.custom],
-                "business_types": BUSINESS_TYPES, "states": sorted(GST_STATES.values())}
+                "business_types": BUSINESS_TYPES, "states": sorted(GST_STATES.values()),
+                "countries": [{"name": c, "label": label, "hint": hint} for c, (label, hint, _) in COUNTRIES.items()]}
 
     @app.get("/api/vendor/case")
     def vendor_case(user: dict = Depends(vendor)):
@@ -258,7 +263,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
             background.add_task(cases.answer_during_review, case_id)
         return {"ok": True}
 
-    # ---------- reviewer; admin can look but not decide ----------
+    # ---------- approver; admin can look but not decide ----------
 
     @app.get("/api/cases")
     def dashboard(user: dict = Depends(staff)):
@@ -270,7 +275,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
 
     @app.get("/api/cases/{case_id}")
     def case(case_id: int, user: dict = Depends(staff)):
-        return cases.full_view(case_id, can_act=user["role"] == "reviewer")
+        return cases.full_view(case_id, can_act=user["role"] == "approver")
 
     @app.get("/api/cases/{case_id}/events")
     def events(case_id: int, after: int = 0, user: dict = Depends(staff)):
@@ -286,8 +291,8 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         return FileResponse(row["path"])
 
     @app.post("/api/cases/{case_id}/decision")
-    def decision(case_id: int, body: ReviewerAction, background: BackgroundTasks, user: dict = Depends(reviewer)):
-        status = cases.decide_as_reviewer(user, case_id, body.action, body.reason, body.message,
+    def decision(case_id: int, body: ApproverAction, background: BackgroundTasks, user: dict = Depends(approver)):
+        status = cases.decide_as_approver(user, case_id, body.action, body.reason, body.message,
                                           body.confirm_failed_checks)
         background.add_task(cases.send_emails, case_id)
         return {"status": status}

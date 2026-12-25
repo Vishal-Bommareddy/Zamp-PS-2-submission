@@ -39,7 +39,7 @@ def test_real_password_cost_works():
 def app(tmp_path, monkeypatch):
     monkeypatch.setitem(auth.HASH_COST, "n", 2**8)  # cheaper hashing, tests only
     app = create_app(Settings(db_path=tmp_path / "web.db", uploads=tmp_path / "uploads", demo=False), sleep=lambda s: None)
-    for role in ("admin", "reviewer", "vendor"):
+    for role in ("admin", "approver", "vendor"):
         app.state.accounts.create(role, role, PASSWORD)
     app.state.accounts.create("vendor2", "vendor", PASSWORD)
     return app
@@ -68,10 +68,10 @@ ROUTES = [
     ("GET", "/api/vendor/form", {"vendor"}), ("GET", "/api/vendor/case", {"vendor"}),
     ("GET", "/api/vendor/case/{case_id}", {"vendor"}), ("POST", "/api/vendor/case", {"vendor"}),
     ("POST", "/api/vendor/case/{case_id}/reply", {"vendor"}),
-    ("GET", "/api/cases", {"reviewer", "admin"}), ("GET", "/api/compare", {"reviewer", "admin"}), ("GET", "/api/cases/{case_id}", {"reviewer", "admin"}),
-    ("GET", "/api/cases/{case_id}/events", {"reviewer", "admin"}),
-    ("GET", "/api/cases/{case_id}/files/{upload_id}", {"reviewer", "admin"}),
-    ("POST", "/api/cases/{case_id}/decision", {"reviewer"}), ("POST", "/api/vendors", {"reviewer", "admin"}),
+    ("GET", "/api/cases", {"approver", "admin"}), ("GET", "/api/compare", {"approver", "admin"}), ("GET", "/api/cases/{case_id}", {"approver", "admin"}),
+    ("GET", "/api/cases/{case_id}/events", {"approver", "admin"}),
+    ("GET", "/api/cases/{case_id}/files/{upload_id}", {"approver", "admin"}),
+    ("POST", "/api/cases/{case_id}/decision", {"approver"}), ("POST", "/api/vendors", {"approver", "admin"}),
     ("GET", "/api/setup", {"admin"}), ("PUT", "/api/setup", {"admin"}), ("GET", "/api/users", {"admin"}),
     ("POST", "/api/users", {"admin"}), ("POST", "/api/users/{uid}/reset-password", {"admin"}),
     ("POST", "/api/reset-demo", {"admin"}),
@@ -89,7 +89,7 @@ def test_every_route_is_in_the_table(app):
 def test_roles(app, sign_in, method, path, allowed):
     url = path.format(case_id=999, upload_id=999, uid="nobody")
     assert TestClient(app).request(method, url).status_code == 401
-    for uid in ("vendor", "reviewer", "admin"):
+    for uid in ("vendor", "approver", "admin"):
         code = sign_in(uid).request(method, url).status_code
         assert (code == 403) == (uid not in allowed), f"{uid} got {code}"
 
@@ -104,7 +104,7 @@ def test_vendor_cannot_reach_another_vendors_case(sign_in):
 
 def test_without_an_ai_the_case_goes_to_a_person(sign_in):
     case_id = send(sign_in("vendor")).json()["id"]
-    case = sign_in("reviewer").get(f"/api/cases/{case_id}").json()
+    case = sign_in("approver").get(f"/api/cases/{case_id}").json()
     assert case["status"] == "review" and len(case["runs"]) == 3
     assert case["actions"] == ["approve", "reject", "ask", "close"]
     assert sign_in("admin").get(f"/api/cases/{case_id}").json()["actions"] == []
@@ -126,7 +126,7 @@ def test_wrong_id_and_wrong_password_look_the_same(app):
 
 
 def test_temporary_password_must_be_changed(app, sign_in):
-    made = sign_in("reviewer").post("/api/vendors", json={"uid": "New.Vendor"}).json()
+    made = sign_in("approver").post("/api/vendors", json={"uid": "New.Vendor"}).json()
     client = sign_in(made["uid"], made["temporary_password"])
     assert client.get("/api/vendor/case").status_code == 403
     changed = client.post("/api/password", json={"current": made["temporary_password"], "new": "another-long-one"})
@@ -135,8 +135,8 @@ def test_temporary_password_must_be_changed(app, sign_in):
     assert sign_in(made["uid"], "another-long-one").get("/api/vendor/case").status_code == 200
 
 
-def test_reviewer_cannot_create_a_reviewer(sign_in):
-    made = sign_in("reviewer").post("/api/vendors", json={"uid": "sneaky", "role": "admin"}).json()
+def test_approver_cannot_create_a_approver(sign_in):
+    made = sign_in("approver").post("/api/vendors", json={"uid": "sneaky", "role": "admin"}).json()
     assert sign_in("sneaky", made["temporary_password"]).get("/api/me").json()["role"] == "vendor"
 
 
@@ -165,7 +165,7 @@ def test_file_names_cannot_escape_the_folder(app, sign_in, tmp_path):
     case_id = send(sign_in("vendor"), [("../../evil.png", png())]).json()["id"]
     saved = list((tmp_path / "uploads").iterdir())
     assert len(saved) == 1 and saved[0].suffix == ".png" and "evil" not in saved[0].name
-    assert sign_in("reviewer").get(f"/api/cases/{case_id}/files/1").content == png()
+    assert sign_in("approver").get(f"/api/cases/{case_id}/files/1").content == png()
 
 
 def test_refused_submission_leaves_no_files(sign_in, tmp_path):
@@ -220,7 +220,7 @@ def test_a_visitor_can_apply_review_it_and_come_back(demo):
     case_id = send(client).json()["id"]
     client.post("/api/sign-out")
     assert client.get("/api/me").status_code == 401
-    visit(demo, "reviewer", client)
+    visit(demo, "approver", client)
     assert case_id in [c["id"] for group in client.get("/api/cases").json().values() for c in group]
     client.post("/api/sign-out")
     assert visit(demo, "vendor", client)[1].json()["uid"] == guest
@@ -237,9 +237,21 @@ def test_two_visitors_do_not_share_a_vendor(demo):
 
 def test_the_demo_never_opens_the_admin_and_has_limits(demo):
     assert visit(demo, "admin")[1].status_code == 400
-    client, _ = visit(demo, "reviewer")
+    client, _ = visit(demo, "approver")
     assert client.get("/api/setup").status_code == 403
     assert client.post("/api/reset-demo").status_code == 403
     assert client.post("/api/vendors", json={"uid": "another"}).status_code == 400
     assert client.post("/api/password", json={"current": "x", "new": PASSWORD}).status_code == 400
     assert [visit(demo, "vendor")[1].status_code for _ in range(3)] == [200, 200, 400]
+
+
+@pytest.mark.parametrize("live, expected", [(False, 200), (True, 400)])
+def test_simple_passwords_work_on_a_laptop_but_never_on_the_live_site(tmp_path, monkeypatch, live, expected):
+    monkeypatch.setitem(auth.HASH_COST, "n", 2**8)
+    for role in ("ADMIN", "APPROVER", "VENDOR"):
+        monkeypatch.setenv(f"{role}_UID", role.lower())
+        monkeypatch.setenv(f"{role}_PASSWORD", role.lower())
+    settings = Settings(db_path=tmp_path / "x.db", uploads=tmp_path / "uploads", secure_cookie=live, demo=False)
+    with TestClient(create_app(settings, sleep=lambda s: None)) as client:  # runs the start-up step
+        for uid in ("admin", "approver", "vendor"):
+            assert client.post("/api/sign-in", json={"uid": uid, "password": uid}).status_code == expected

@@ -25,14 +25,15 @@ BUSY = (CHECKING, RETRYING)
 OPEN = (CHECKING, RETRYING, WAITING, UNDER_REVIEW)
 
 FORM_FIELDS = {
-    "business_name", "business_type", "business_type_other", "supplies", "email", "country", "state", "pan", "gstin",
+    "business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id", "state", "pan", "gstin",
     "no_gstin_reason", "no_proof_reason", "no_business_proof", "company_number", "udyam", "account_name", "account_number",
     "ifsc", "enterprise_size", "contact_name", "contact_role",
 }
 FREE_TEXT = ("business_name", "business_type_other", "supplies", "no_proof_reason", "no_gstin_reason",
              "country", "contact_name", "contact_role")
-ID_FIELDS = {"pan", "gstin", "company_number", "udyam", "ifsc", "account_number"}
+ID_FIELDS = {"tax_id", "pan", "gstin", "company_number", "udyam", "ifsc", "account_number"}
 
+WHAT_CHANGED = FORM_LABELS | {"tax_id": "tax number"}
 EMAIL = re.compile(r"[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}")
 
 NEUTRAL = "Your application is under review. We'll update you here when there's a decision."
@@ -150,7 +151,7 @@ class Cases:
             self._save_files(db, case_id, files)
             # Files and corrections belong in the conversation too.
             sent = [f"Sent {f['filename']}" for f in files]
-            sent += [f"Changed {FORM_LABELS.get(k, k.replace('_', ' '))} to {v['to']}" for k, v in different.items() if v["to"]]
+            sent += [f"Changed {WHAT_CHANGED.get(k, k.replace('_', ' '))} to {v['to']}" for k, v in different.items() if v["to"]]
             sent += [f"Said this is correct: {issue_label(i, case['setup'])}" for i in insist]
             if sent:
                 insert(db, "messages", case_id=case_id, sender="vendor", text="\n".join(sent), created_at=stamp())
@@ -160,7 +161,7 @@ class Cases:
             what += [f"said {' and '.join(issue_label(i, case['setup']) for i in insist)} is correct"] if insist else []
             self._log(db, case_id, vendor["uid"], "reply", sentence(what, ", ") if what
                       else "Sent the same details again", {"changes": different})
-            if reviewing:  # kept for the reviewer; the agent decides nothing now
+            if reviewing:  # kept for the approver; the agent decides nothing now
                 update(db, "cases", case_id, updated_at=stamp())
                 return False
             # A new file or correction is checked afresh; what they insisted on before no longer applies to it.
@@ -339,7 +340,7 @@ class Cases:
         decision = decide(findings, tries_left=tries_left, attempts=attempts, limits=self.settings.limits,
                           other_limits=tuple(too_many))
         status, reasons = decision.status, decision.reasons
-        if case["reviewer_asked"] and status != RETRYING:
+        if case["approver_asked"] and status != RETRYING:
             # A person took this case over, so it always goes back to them.
             status = UNDER_REVIEW
             reasons = ["The vendor answered the approver's request"] + reasons
@@ -486,7 +487,7 @@ class Cases:
         if unread:
             with self.db.open() as db:
                 update(db, "cases", case["id"], response=response)
-        only_message = case["pending_reply"] == "message" and not case["reviewer_asked"]
+        only_message = case["pending_reply"] == "message" and not case["approver_asked"]
         return [], answer if only_message and not flagged and not insisted else ""
 
     def _answer_question(self, case_id: int, run_id: int, answer: str) -> str:
@@ -507,9 +508,9 @@ class Cases:
                 self._email(db, case, status, reasons)
         return status
 
-    # ---------- reviewer ----------
+    # ---------- approver ----------
 
-    def decide_as_reviewer(self, reviewer: dict, case_id: int, action: str, reason: str,
+    def decide_as_approver(self, approver: dict, case_id: int, action: str, reason: str,
                            message: str = "", confirm_failed_checks: bool = False) -> str:
         reason, message = (reason or "").strip(), (message or "").strip()
         if not reason:
@@ -541,25 +542,25 @@ class Cases:
                 status, said = UNDER_REVIEW, NEUTRAL
 
             update(db, "cases", case_id, status=status, updated_at=stamp(),
-                   decided_by=reviewer["uid"] if status in (APPROVED, REJECTED, CLOSED) else None,
-                   reviewer_asked=1 if action in ("ask", "reopen") else case["reviewer_asked"],
+                   decided_by=approver["uid"] if status in (APPROVED, REJECTED, CLOSED) else None,
+                   approver_asked=1 if action in ("ask", "reopen") else case["approver_asked"],
                    asks=[message] if action == "ask" else case["asks"],
                    waiting_since=stamp() if status == WAITING else None)
             names = {"approve": "Approved", "reject": "Rejected", "ask": "Asked the vendor",
                      "close": "Closed", "reopen": "Reopened"}
-            self._log(db, case_id, reviewer["uid"], action, f"{names[action]}: {reason}", {
+            self._log(db, case_id, approver["uid"], action, f"{names[action]}: {reason}", {
                 "agent_result": {k: last[k] for k in ("status", "rule", "reasons")} if last else None,
                 "failed_checks": problems})
-            self._say(db, case_id, "reviewer", said)
+            self._say(db, case_id, "approver", said)
             if status == APPROVED:  # an approval always sends "clear to proceed"
-                self._email(db, case, APPROVED, [f"Approved by {reviewer['uid']}: {reason}"])
+                self._email(db, case, APPROVED, [f"Approved by {approver['uid']}: {reason}"])
             elif action == "reopen" and case["status"] == APPROVED:  # that email is no longer true
-                self._email(db, case, ON_HOLD, [f"Reopened by {reviewer['uid']}: {reason}"])
+                self._email(db, case, ON_HOLD, [f"Reopened by {approver['uid']}: {reason}"])
         return status
 
     @staticmethod
     def _actions(case) -> list[str]:
-        """A reviewer can do anything, at any time. Only two things stop them: the agent is
+        """An approver can do anything, at any time. Only two things stop them: the agent is
         checking the case at this moment, or the vendor has since sent a newer application."""
         if case["status"] in (UNDER_REVIEW, WAITING):
             return ["approve", "reject", "ask", "close"]
@@ -569,7 +570,7 @@ class Cases:
 
     def _can_insist(self, db, case) -> list[dict]:
         """Open requests where our reading or a lookup could be the mistake, with what we asked."""
-        if case["status"] not in (WAITING, *BUSY) or case["reviewer_asked"]:
+        if case["status"] not in (WAITING, *BUSY) or case["approver_asked"]:
             return []
         last = self._last_run(db, case["id"])
         return [{"issue": f["issue"], "ask": f["ask"]} for f in (last or {}).get("findings", [])
@@ -581,7 +582,7 @@ class Cases:
 
     @staticmethod
     def _unseen(db, case) -> bool:
-        """Has the vendor written since the review began, and no reviewer opened it yet?"""
+        """Has the vendor written since the review began, and no approver opened it yet?"""
         began = db.execute("SELECT MAX(id) FROM messages WHERE case_id = ? AND text = ?",
                            [case["id"], NEUTRAL]).fetchone()[0] or 0
         return db.execute("SELECT 1 FROM messages WHERE case_id = ? AND sender = 'vendor' AND id > ? LIMIT 1",
@@ -626,7 +627,7 @@ class Cases:
             emails = [dict(e) for e in db.execute(
                 "SELECT milestone, subject, body, status, error, created_at FROM emails WHERE case_id = ? ORDER BY id",
                 [case_id])]
-            if can_act:  # a reviewer opened it; an admin looking doesn't count
+            if can_act:  # an approver opened it; an admin looking doesn't count
                 newest = db.execute("SELECT MAX(id) FROM messages WHERE case_id = ?", [case_id]).fetchone()[0]
                 update(db, "cases", case_id, message_seen=newest or 0)
             others = {i: self._case(db, i)["form"].get("business_name") or f"Case {i}" for i in case["linked"]
@@ -653,7 +654,7 @@ class Cases:
                 accounts.setdefault(case["account"], case["pan"])
             out.append({"id": case["id"], "name": case["form"].get("business_name") or f"Case {case['id']}", "rules": result,
                         "rules_why": why, "short": short_reason(case, lasts[case["id"]]),
-                        # what the agent said, even if a reviewer decided differently later
+                        # what the agent said, even if an approver decided differently later
                         "agent": case["status"] if case["status"] in BUSY else (lasts[case["id"]] or case)["status"]})
         return out[::-1]
 
@@ -769,14 +770,14 @@ def issue_label(issue: str, setup: dict) -> str:
     custom = {c["id"]: c["label"] for c in setup["custom"]}
     if item.removeprefix("custom:") in custom:
         return custom[item.removeprefix("custom:")]
-    return {"H7.pan": "PAN", "H7.gstin": "GSTIN", "H8": "GSTIN", "B1": "company or LLP number",
+    return {"H12": "tax number", "H7.pan": "PAN", "H7.gstin": "GSTIN", "H8": "GSTIN", "B1": "company or LLP number",
             "B2": "Udyam number"}.get(issue, "bank account details")
 
 
 def replaced(issue: str, slots: set[str], corrected: bool) -> bool:
     """Did this reply bring something new for the issue?"""
     check, _, item = issue.partition(".")
-    if check in ("H7", "H8", "H9", "B1", "B2"):
+    if check in ("H12", "H7", "H8", "H9", "B1", "B2"):
         return corrected or bool(slots)
     return bool(slots & {item, f"custom:{item}", "combined"})
 
@@ -815,7 +816,7 @@ def current_documents(uploads: list[dict]) -> list[Doc]:
 
 
 def open_problems(run: dict | None) -> list[dict]:
-    """What the reviewer must be warned about before approving."""
+    """What the approver must be warned about before approving."""
     if not run:
         return [{"issue": "", "text": "No checks have finished"}]
     fine = ("pass", "cleared", "not_applicable", "info")

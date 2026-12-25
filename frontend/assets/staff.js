@@ -1,4 +1,4 @@
-// Screens for the reviewer. Admin sees the same cases without the decision box.
+// Screens for the approver. Admin sees the same cases without the decision box.
 import { $, $$, api, app, count, every, field, go, html, icon, lowerFirst, pause, press, problem, RESULT, stillHere, when } from "./lib.js";
 import { me } from "./main.js";
 import { item, profile, saved, toggleButton, wireSidebar } from "./sidebar.js";
@@ -123,9 +123,9 @@ function feature(f) {
   return html`<div class="compare">${f.kind === "names" ? names(f.rows) : facts(f.rows)}</div>`;
 }
 
-const SENDER = { vendor: "vendor", agent: "agent", reviewer: "agent" };
+const SENDER = { vendor: "vendor", agent: "agent", approver: "agent" };
 export const bubbles = (messages, mine = "agent") => messages.map(m => html`<div class="${SENDER[m.sender] === "vendor" || m.sender === "us" && mine === "you" ? "vendor" : "agent"}">
-  <p>${m.text}</p><time>${m.sender === "reviewer" ? me.role === "reviewer" ? "You, " : "Approver, " : ""}${when(m.created_at)}</time></div>`);
+  <p>${m.text}</p><time>${m.sender === "approver" ? me.role === "approver" ? "You, " : "Approver, " : ""}${when(m.created_at)}</time></div>`);
 
 const TYPES = { proprietorship: "sole owner", partnership: "partnership", llp: "LLP", private_company: "private company", public_company: "public company", other: "other business type" };
 const DOCS = { gst_certificate: "GST certificate", pan_card: "PAN card", cheque: "Cancelled cheque", bank_letter: "Bank letter", shop_licence: "Shop licence" };
@@ -165,7 +165,7 @@ const openers = c => $$("[data-paper]").forEach(b => b.onclick = () => openPaper
 function drawCase(c, who) {
   const id = c.id, pushed = c.messages.filter(m => m.pressure);
   if (pushed.length) c.answers = c.answers.filter(a => a.label !== "No hidden instructions");  // it would contradict the message above
-  const good = c.answers.every(a => a.state === "match"), replies = c.messages.filter((m, i, all) => m.sender === "vendor" && !(all[i - 1]?.sender === "vendor" && new Date(m.created_at) - new Date(all[i - 1].created_at) < 2000)).length;
+  const good = !c.story.partial && c.answers.every(a => a.state === "match"), replies = c.messages.filter((m, i, all) => m.sender === "vendor" && !(all[i - 1]?.sender === "vendor" && new Date(m.created_at) - new Date(all[i - 1].created_at) < 2000)).length;
   $("main").innerHTML = html`
     <p class="about"><strong>${who}</strong> ${[c.form.business_type === "other" && c.form.business_type_other || TYPES[c.form.business_type], c.form.state || c.form.country].filter(Boolean).join(" in ")}, ${c.form.supplies ? `supplying ${lowerFirst(c.form.supplies)}` : ""}</p>
     <h1>${together(c.story.headline, [who, ...(c.story.feature?.kind === "names" ? c.story.feature.rows.map(r => r.name) : [])])}</h1>
@@ -211,7 +211,7 @@ function decision(c, who) {
       ${c.actions.length ? html`<button type="button" class="plain" data-step>${c.status === "waiting" ? "Decide now" : "Reopen"}</button>` : ""}</div>`;
   };
   if (!c.actions.length) return outcome();
-  // Nothing here needs the reviewer, so the way in is offered quietly.
+  // Nothing here needs the approver, so the way in is offered quietly.
   const quiet = c.status !== "review" && !c.silent, again = c.actions.includes("reopen");
   return html`${quiet ? outcome() : ""}<form class="panel decide" novalidate ${quiet ? "hidden" : ""}><h2>${c.silent ? "No reply for a week" : again ? "Reopen this case" : "Your decision"}</h2>
     ${again ? html`<p class="explain">${who} will see that their application is under review again.</p>` : ""}

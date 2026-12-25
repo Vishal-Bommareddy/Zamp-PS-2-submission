@@ -1,4 +1,4 @@
-"""Ten pairs written by an outside reviewer who had not seen the matching code."""
+"""Ten pairs written by an outside approver who had not seen the matching code."""
 import pytest
 
 from app.names import judge_holder

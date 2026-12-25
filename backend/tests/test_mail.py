@@ -34,7 +34,7 @@ def server(monkeypatch):
     return Server
 
 
-def test_sends_to_the_reviewer_over_an_encrypted_connection(server):
+def test_sends_to_the_approver_over_an_encrypted_connection(server):
     mail.Mailer("from@example.com", "secret", "to@example.com").send("Subject", "Body")
     where, login, message = server.seen
     assert where == ("smtp.gmail.com", 465, True) and login == ("from@example.com", "secret")
@@ -50,11 +50,11 @@ def test_problems_are_reported_without_secrets(server, problem):
 
 
 def test_needs_all_three_settings(monkeypatch):
-    for name in ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "REVIEWER_EMAIL"):
+    for name in ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "APPROVER_EMAIL"):
         monkeypatch.setenv(name, "")
     assert mail.connect_mail() is None
     monkeypatch.setenv("EMAIL_ADDRESS", "a@example.com")
     monkeypatch.setenv("EMAIL_PASSWORD", "abcd efgh")
     assert mail.connect_mail() is None
-    monkeypatch.setenv("REVIEWER_EMAIL", "b@example.com")
+    monkeypatch.setenv("APPROVER_EMAIL", "b@example.com")
     assert mail.connect_mail().password == "abcdefgh"  # Google shows app passwords with spaces

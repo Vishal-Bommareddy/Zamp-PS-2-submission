@@ -8,11 +8,11 @@ from datetime import datetime, timedelta
 from .db import Database, as_dict, insert, now, stamp, update
 from .settings import Settings
 
-ROLES = ("vendor", "reviewer", "admin")
+ROLES = ("vendor", "approver", "admin")
 UID = re.compile(r"[a-z0-9._-]{3,40}")
 MIN_PASSWORD = 10
 # Demo accounts have a random password nobody ever sees, so the only way in is the button.
-DEMO_REVIEWER, GUEST, GUEST_DAYS = "demo.approver", "guest-", 14
+DEMO_APPROVER, GUEST, GUEST_DAYS = "demo.approver", "guest-", 14
 HASH_COST = dict(n=2**14, r=8, p=5, maxmem=64 * 1024 * 1024)  # slow on purpose
 
 
@@ -41,7 +41,7 @@ class Accounts:
     def __init__(self, db: Database, settings: Settings):
         self.db, self.settings = db, settings
 
-    def create(self, uid: str, role: str, password: str | None = None) -> str:
+    def create(self, uid: str, role: str, password: str | None = None, simple_ok: bool = False) -> str:
         """Returns the password. A generated one must be changed at first sign-in."""
         uid = uid.strip().lower()
         if not UID.fullmatch(uid):
@@ -50,7 +50,8 @@ class Accounts:
             raise AuthError("Unknown role")
         generated = password is None
         password = password or secrets.token_urlsafe(12)
-        self._check_strength(uid, password)
+        if not simple_ok:
+            self._check_strength(uid, password)
         hashed = hash_password(password)
         with self.db.open() as db:
             if db.execute("SELECT 1 FROM users WHERE uid = ?", [uid]).fetchone():
@@ -99,16 +100,16 @@ class Accounts:
         """One click, no password. Returns the session, the user and a vendor's ticket.
 
         Every visitor gets a vendor account of their own. The ticket lets the same browser come back to
-        it, so someone can apply, look at it as the reviewer, and return to answer.
+        it, so someone can apply, look at it as the approver, and return to answer.
         """
-        if not self.settings.demo or role not in ("vendor", "reviewer"):
+        if not self.settings.demo or role not in ("vendor", "approver"):
             raise AuthError("The demo isn't open")
         lasts = timedelta(hours=self.settings.session_hours)
         guest = self.who(ticket) if role == "vendor" else None
         if guest and guest["uid"].startswith(GUEST):
             with self.db.open() as db:
                 return self._start(db, guest["id"], lasts), guest, ticket
-        uid = DEMO_REVIEWER if role == "reviewer" else GUEST + secrets.token_hex(3)
+        uid = DEMO_APPROVER if role == "approver" else GUEST + secrets.token_hex(3)
         hashed = hash_password(secrets.token_urlsafe(32))
         with self.db.open() as db:
             find = lambda: as_dict(db.execute("SELECT * FROM users WHERE uid = ?", [uid]).fetchone())
@@ -183,5 +184,5 @@ def _digest(token: str) -> str:
 
 
 def _public(user: dict) -> dict:
-    demo = user["uid"] == DEMO_REVIEWER or user["uid"].startswith(GUEST)
+    demo = user["uid"] == DEMO_APPROVER or user["uid"].startswith(GUEST)
     return {k: user[k] for k in ("id", "uid", "role", "must_change", "created_at")} | {"demo": demo}

@@ -6,7 +6,7 @@ Otherwise it reports NOT_RUN, which is neither a pass nor a review flag.
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
-from . import ids, names
+from . import ids, names, tax_ids
 from .ai import AIUnavailable, Doc
 from .form_setup import PROOF_LABELS, FormSetup
 from .lookups import LookupUnavailable
@@ -16,7 +16,7 @@ VENDOR, REVIEW, REJECT = "vendor", "review", "reject"
 NOT_RUN, ERROR = "not_run", "error"
 
 # Here our reading or a lookup could be wrong, so the vendor may say "this is correct" and a person looks.
-CAN_INSIST = ("D1", "D2", "H7", "H8", "H9", "B1", "B2", "C")
+CAN_INSIST = ("D1", "D2", "H12", "H7", "H8", "H9", "B1", "B2", "C")
 
 BUSINESS_TYPES = ("proprietorship", "partnership", "llp", "private_company", "public_company", "other")
 
@@ -48,7 +48,7 @@ FORM_LABELS = {
 class Finding:
     check: str  # "H4", "E1" ...
     status: str
-    text: str  # for the reviewer
+    text: str  # for the approver
     item: str = ""  # which document or field, when a check covers several
     ask: str = ""  # what we tell the vendor; never mentions a suspicion
     evidence: list = field(default_factory=list)  # [{"source", "field", "value"}]
@@ -154,6 +154,7 @@ class CaseChecks:
         self.instructions()  # D3
         self.supported_vendor()  # H11
         if self.foreign:
+            self.foreign_tax_number()  # H12
             self.add("CHECKS", NOT_RUN, "Indian ID and bank checks don't apply to a foreign vendor")
             return self.findings
         self.present()  # H1, D1, D2
@@ -182,7 +183,7 @@ class CaseChecks:
     def supported_vendor(self):
         reasons = []
         if self.foreign:
-            reasons.append(f"the vendor is in {self.form['country']}")
+            reasons.append(f"the vendor is in {tax_ids.the(tax_ids.known(self.form['country']) or self.form['country'])}")
         if self.form.get("business_type") == "other":
             kind = self.form.get("business_type_other")
             reasons.append(f"the business type is \"{kind}\"" if kind else "the business type isn't a standard one")
@@ -194,6 +195,32 @@ class CaseChecks:
                      "type" if self.form.get("business_type") == "other" else "proof")
         else:
             self.add("H11", PASS, "Indian vendor of a supported type")
+
+    def foreign_tax_number(self):
+        """H12: does the tax number belong to the country they claim? We can't look it up."""
+        country, value = self.form["country"].strip(), ids.clean(self.form.get("tax_id"))
+        name = tax_ids.known(country)
+        place = tax_ids.the(name or country)
+        if not value:
+            self.add("H12", VENDOR, "No tax number was given", kind="missing",
+                     ask=f"Please add your tax number from {place}.")
+            return
+        found = [evidence("form", "country", country), evidence("form", "tax number", value)]
+        verdict, whose = tax_ids.judge(country, value), tax_ids.looks_like(value)
+        if verdict == tax_ids.WRONG:
+            if whose:
+                ask = f"The tax number you gave looks like {whose}, but you said your business is in {place}. Please check both."
+            else:
+                label, shape, _ = tax_ids.COUNTRIES[name]
+                ask = f"The tax number you gave doesn't fit {place}. There, it's a {label}: {shape}. Please check it."
+            self.add("H12", VENDOR, f"{value} {f'looks like {whose}' if whose else 'is the wrong format'}, "
+                     f"but the vendor says they're in {place}", ask=ask, evidence=found, kind="wrong")
+        elif verdict == tax_ids.FITS:
+            self.keys.ids.append(f"{name} {value}")
+            self.add("H12", PASS, f"The tax number has the right format for {place}. It can't be looked up here.", evidence=found)
+        else:
+            self.keys.ids.append(f"{country.title()} {value}")
+            self.add("H12", INFO, f"We don't know the tax number format for {place}", evidence=found)
 
     # ---------- what was sent ----------
 

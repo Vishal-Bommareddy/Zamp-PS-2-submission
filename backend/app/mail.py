@@ -1,4 +1,4 @@
-"""Milestone emails to the reviewer. A failed email never changes a decision."""
+"""Milestone emails to the approver. A failed email never changes a decision."""
 import os
 import smtplib
 import ssl
@@ -33,7 +33,7 @@ class Mailer:
 
 def connect_mail() -> Mailer | None:
     """None until the mailbox is filled in, in backend/.env."""
-    address, password, to = (os.getenv(n, "").strip() for n in ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "REVIEWER_EMAIL"))
+    address, password, to = (os.getenv(n, "").strip() for n in ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "APPROVER_EMAIL"))
     if not (address and password and to):
         return None
     return Mailer(address, password.replace(" ", ""), to, os.getenv("EMAIL_HOST") or "smtp.gmail.com")
@@ -43,7 +43,7 @@ if __name__ == "__main__":  # .venv\Scripts\python -m app.mail   sends one test 
     from .settings import Settings  # noqa: F401  (loads .env)
     mailer = connect_mail()
     if not mailer:
-        print("Fill in EMAIL_ADDRESS, EMAIL_PASSWORD and REVIEWER_EMAIL in backend/.env first")
+        print("Fill in EMAIL_ADDRESS, EMAIL_PASSWORD and APPROVER_EMAIL in backend/.env first")
     else:
         try:
             mailer.send("Vendor Onboarding test", "If you can read this, milestone emails work.")

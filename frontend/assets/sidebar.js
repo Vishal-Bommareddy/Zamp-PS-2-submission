@@ -12,7 +12,7 @@ export const item = (href, name, label, { count = "", current = false } = {}) =>
   <a class="item" href="${href}" data-link title="${label}" ${current ? html`aria-current="page"` : ""}><span class="slot">${icon(name)}</span><span class="text">${label}</span><span class="count">${count}</span></a>`;
 
 // ---------- profile ----------
-const ROLE = { vendor: "Vendor", reviewer: "Approver", admin: "Admin" };
+const ROLE = { vendor: "Vendor", approver: "Approver", admin: "Admin" };
 export const profile = () => html`
   <button type="button" class="profile" popovertarget="account" aria-label="Your account, ${me.uid}" title="${me.uid}">
     <span class="slot"><span class="face">${me.uid[0].toUpperCase()}</span></span><span class="text"><strong>${me.uid}</strong>${me.uid === ROLE[me.role].toLowerCase() ? "" : html`<small>${ROLE[me.role]}</small>`}</span></button>

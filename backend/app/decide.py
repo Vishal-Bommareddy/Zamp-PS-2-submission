@@ -7,7 +7,7 @@ APPROVED, WAITING, UNDER_REVIEW = "approved", "waiting", "review"
 RETRYING, REJECTED = "retrying", "rejected"
 
 # Missing, wrong or mistyped paperwork. We ask for these before troubling a person.
-PAPERWORK = ("H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7")
+PAPERWORK = ("H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "H12")
 # A person should see these at once, whatever else is missing.
 URGENT = ("D3", "H10")
 
@@ -40,7 +40,7 @@ def decide(findings: list[Finding], *, tries_left: bool, attempts: dict[str, int
     reasons += [f"{f.text} (still not fixed after {attempts[f.issue]} replies)" for f in having(VENDOR)
                 if attempts.get(f.issue, 0) >= limit_for(f, limits)]
     reasons += list(other_limits)
-    # A reviewer should get a complete case, so the vendor fixes the paperwork first.
+    # An approver should get a complete case, so the vendor fixes the paperwork first.
     ask_first = (any(f.check in PAPERWORK for f in having(VENDOR)) and not reasons
                  and not any(f.check in URGENT for f in reviews))
     if (reviews or reasons) and not ask_first:

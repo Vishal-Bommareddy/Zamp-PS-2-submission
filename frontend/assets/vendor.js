@@ -22,6 +22,7 @@ const FORMAT = {
   ifsc: { ok: /^[A-Z]{4}0[A-Z0-9]{6}$/, max: 11, tidy: code(), say: "This isn't a valid IFSC." },
   account_number: { ok: /^\d{9,18}$/, max: 18, tidy: v => v.replace(/\D/g, ""), say: "This isn't a valid account number." },
   company_number: { ok: /^([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{3}-?\d{4})$/, max: 21, tidy: code(true), say: "This isn't a valid company or LLP number." },
+  tax_id: { ok: /./, max: 30, tidy: code(true) },  // the agent checks it against the country
   udyam: { ok: /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/, max: 19, tidy: code(true), say: "This isn't a valid Udyam number." },
 };
 const badFormat = (name, value) => value && FORMAT[name] && !FORMAT[name].ok.test(value) ? FORMAT[name].say : "";
@@ -66,7 +67,7 @@ function apply(setup, last = {}) {
       <section><h2>Your business</h2><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
         ${field("business_type_other", "Which type", { hint: "For example, a trust or society" })}
         ${field("supplies", "What you'll supply to us", { hint: "For example, shop signboards" })}${field("email", "Contact email", { type: "email", extra: "email", hint: "name@company.com" })}
-        ${select("state", "State", setup.states.map(s => [s, s]))}${field("country", "Country")}</div>
+        ${select("state", "State", setup.states.map(s => [s, s]))}${select("country_pick", "Country", [...setup.countries.map(c => [c.name, c.name]), ["other", "Another country"]])}${field("country", "Which country")}${field("tax_id", "Tax number")}</div>
         ${tick("abroad", "My business is outside India")}</section>
       <section id="foreign"><h2>Documents</h2><p>Someone on our team will check these by hand.</p>${upload("abroad", "Proof of registration or bank document (optional)")}</section>
       <section class="india"><h2>Proof of registration</h2>${must.length ? html`<p id="others" hidden>Add any other proof you have. It helps us decide faster.</p>` : html`<p>Choose ${least === 2 ? "at least two" : "at least one"}.</p>`}
@@ -84,12 +85,16 @@ function apply(setup, last = {}) {
   const form = $("form");
   files(form); watch(form);
   FIELDS.forEach(n => { if (last[n] && form[n]) form[n].value = last[n]; });
+  if (last.country && last.country !== "India") { form.abroad.checked = true; form.country_pick.value = setup.countries.some(c => c.name === last.country) ? last.country : "other"; }
 
   // One place decides what is visible. Hidden things are never required and never sent.
   const arrange = () => {
     const abroad = form.abroad.checked, none = form.none.checked, together = form.together.checked;
     $("[data-field=business_type_other]", form).hidden = form.business_type.value !== "other";
-    $("[data-field=country]", form).hidden = $("#foreign").hidden = !abroad;
+    $("[data-field=country_pick]", form).hidden = $("[data-field=tax_id]", form).hidden = $("#foreign").hidden = !abroad;
+    $("[data-field=country]", form).hidden = !abroad || form.country_pick.value !== "other";
+    const local = setup.countries.find(c => c.name === form.country_pick.value);  // each country has its own name for it
+    $("[data-field=tax_id] span", form).textContent = local?.label || "Tax number"; form.tax_id.placeholder = local?.hint || "";
     $("[data-field=state]", form).hidden = abroad;
     $$(".india", form).forEach(s => { s.hidden = abroad; });
     // With one required proof, or none, "I don't have it" clears the whole question.
@@ -115,7 +120,7 @@ function apply(setup, last = {}) {
     e.preventDefault();
     const none = form.none.checked && shown(form.none), softProof = none && must.length >= 2;
     const need = { business_name: "Enter your business name.", business_type: "Choose a type.", business_type_other: "Tell us which type.", supplies: "Tell us what you'll supply.", email: "Enter an email.",
-      state: "Choose a state.", country: "Enter your country.", no_proof_reason: "Tell us why, so we can help.", pan: "Enter your PAN.", account_number: "Enter the account number.", ifsc: "Enter the IFSC." };
+      state: "Choose a state.", country_pick: "Choose a country.", country: "Enter your country.", tax_id: "Enter your tax number.", no_proof_reason: "Tell us why, so we can help.", pan: "Enter your PAN.", account_number: "Enter the account number.", ifsc: "Enter the IFSC." };
     $$("[data-field]", form).forEach(box => problem(box.dataset.field, "", form));
     Object.entries(need).forEach(([name, text]) => { const box = form[name]; if (shown(box)) problem(name, box.value.trim() ? badFormat(name, box.value.trim()) : text, form); });
     $$("[data-proof] input:not([type=file])", form).filter(shown).forEach(box => {
@@ -127,10 +132,12 @@ function apply(setup, last = {}) {
       const optional = box.textContent.includes("(optional)") || softProof && !number?.value.trim();
       problem(box.dataset.field, optional || $("input", box).files[0] ? "" : "Add this file.", form);
     });
+    if (shown(form.country) && /^(india|bharat)$/i.test(form.country.value.trim())) problem("country", "Untick “My business is outside India” instead.", form);
     const given = $$("[data-proof]", form).filter(shown).length;
     if (shown($("#proofs")) && !form.abroad.checked && !none && given < least) problem("proof", least === 2 ? "Add at least two of these." : "Add at least one of these.", form);
     if (stopAtProblem(form)) return;
     const data = { country: "India", ...read(form) };
+    if (form.abroad.checked && form.country_pick.value !== "other") data.country = form.country_pick.value;
     if (await press($(".button", form), "Sending", "Sent", () => api("vendor/case", pack({ form: JSON.stringify(data) }, form)))) { await pause(700); go("/"); }
   };
 }
@@ -162,7 +169,7 @@ function files(root) {
   });
 }
 
-const FIELDS = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "state", "pan", "gstin", "no_proof_reason", "company_number", "udyam", "enterprise_size", "account_number", "ifsc"];
+const FIELDS = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id", "state", "pan", "gstin", "no_proof_reason", "company_number", "udyam", "enterprise_size", "account_number", "ifsc"];
 const read = form => Object.fromEntries(FIELDS.filter(n => form[n] && shown(form[n])).map(n => [n, form[n].value.trim()]));
 function pack(values, form) {
   const data = new FormData(), slots = [];
@@ -179,7 +186,7 @@ const NOTES = { "Checking your details": "This can take a minute or two. You can
 // Which field or file answers which request. Everything else stays one click away.
 const FIX = [
   ["business_name", "Name your business goes by", /name your business goes by/], ["business_type", "Type of business", /business type/], ["business_type_other", "Which type", /^$/],
-  ["supplies", "What you'll supply", /supply/], ["email", "Contact email", /email/], ["state", "State", /\bstate\b/], ["pan", "PAN", /\bpan\b(?! card\.)/], ["gstin", "GSTIN", /gstin/],
+  ["supplies", "What you'll supply", /supply/], ["email", "Contact email", /email/], ["country", "Country", /country|business is in/], ["tax_id", "Tax number", /tax number/], ["state", "State", /\bstate\b/], ["pan", "PAN", /\bpan\b(?! card\.)/], ["gstin", "GSTIN", /gstin/],
   ["company_number", "Company or LLP number", /company or llp/], ["udyam", "Udyam number", /udyam/], ["account_number", "Bank account number", /\baccount\b/], ["ifsc", "IFSC", /ifsc|account details/],
 ];
 const PAPERS = [["bank_proof", "Cancelled cheque or bank letter", /cheque|bank letter/], ["pan_card", "PAN card", /pan card/], ["gst_certificate", "GST certificate", /gst certificate/], ["shop_licence", "Shop licence", /shop licence/]];
@@ -192,21 +199,25 @@ function talk(messages, reviewing) {
 
 function status(c, setup) {
   const here = stillHere(), reviewing = c.can_reply && !c.can_edit, asks = c.to_do, wanted = asks.join(" ").toLowerCase();
-  const input = ([n, label]) => n === "business_type" ? select(n, label, TYPES, c.form[n]) : n === "state" ? select(n, label, setup.states.map(s => [s, s]), c.form[n]) : field(n, label, { value: c.form[n] || "" });
-  const papers = [...PAPERS, ...c.custom.map(x => [`custom:${x.id}`, x.label, new RegExp(x.label.toLowerCase().replace(/[^a-z0-9 ]/g, "."))])];
+  const input = ([n, label]) => n === "business_type" ? select(n, label, TYPES, c.form[n]) : n === "state" ? select(n, label, setup.states.map(s => [s, s]), c.form[n])
+    : n === "country" ? select(n, label, [...new Set(["India", ...setup.countries.map(x => x.name), c.form.country])].filter(Boolean).map(x => [x, x]), c.form[n]) : field(n, label, { value: c.form[n] || "" });
+  // A vendor outside India never sees the Indian fields, and the other way round.
+  const foreign = c.form.country && c.form.country !== "India", abroad = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id"];
+  const fits = ([n]) => foreign ? abroad.includes(n) : n !== "tax_id";
+  const papers = foreign ? [["combined", "Another document", /^$/]] : [...PAPERS, ...c.custom.map(x => [`custom:${x.id}`, x.label, new RegExp(x.label.toLowerCase().replace(/[^a-z0-9 ]/g, "."))])];
   // Don't offer a proof this client never asked for.
   const asked = { gstin: "gstin", gst_certificate: "gstin", company_number: "company", udyam: "udyam", shop_licence: "shop_licence" };
   const useful = n => !asked[n] || c.form[n] || c.business_proof.accept.includes(asked[n]);
-  const now = list => list.filter(i => i[2].test(wanted)), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0]));
+  const now = list => list.filter(i => i[2].test(wanted)), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0])), fixes = FIX.filter(fits);
   // While a person has the case this is a chat: newest message last, box to write in below it.
   const conversation = c.messages.length ? html`<section><h2>Messages</h2><div class="talk"></div></section>` : "";
   page(html`<h1>${asks.length ? asks.length === 1 ? "We need one more thing from you" : `We need ${count(asks.length, "thing")} from you` : c.can_edit ? "We have a question for you" : TITLES[c.status]}</h1>
     ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${a}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after">${c.busy ? html`<span class="spin"></span>` : ""}${NOTES[c.status]}</p>` : ""}
     ${reviewing ? conversation : ""}
     ${c.can_reply ? html`<form class="panel reply" novalidate>
-      ${c.can_edit && now(FIX).length ? html`<div class="grid">${now(FIX).map(input)}</div>` : ""}${c.can_edit ? now(papers).map(([s, l]) => upload(s, l)) : ""}
+      ${c.can_edit && now(fixes).length ? html`<div class="grid">${now(fixes).map(input)}</div>` : ""}${c.can_edit ? now(papers).map(([s, l]) => upload(s, l)) : ""}
       ${field("text", asks.length ? "Message (optional)" : "Your message", { rows: 3, hint: asks.length ? "Ask a question or explain" : "Anything we should know" })}
-      ${c.can_edit ? html`<div class="grid" id="details" hidden>${later(FIX).map(input)}</div><div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
+      ${c.can_edit ? html`<div class="grid" id="details" hidden>${later(fixes).map(input)}</div><div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
         <div class="adders"><button type="button" class="plain" data-open="details">${icon("add")}Correct something else</button>${later(papers).length ? html`<button type="button" class="plain" data-open="papers">${icon("add")}Send another file</button>` : ""}</div>` : html`<div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
         <div class="adders"><button type="button" class="plain" data-open="papers">${icon("add")}Send a file</button></div>`}
       <button class="button fit">Send</button></form>` : ""}
@@ -215,7 +226,7 @@ function status(c, setup) {
   if (c.messages.length) talk(c.messages, reviewing);
   if (c.can_apply_again) $("#again").onclick = () => { writing = true; apply(setup, c.form); scrollTo(0, 0); };
   if (c.busy) every(2000, async () => { const fresh = await api("vendor/case").catch(() => null); if (fresh && here() && !fresh.busy) go("/", true); });
-  // A reviewer can step in at any time, so this page keeps itself current unless something is being written.
+  // An approver can step in at any time, so this page keeps itself current unless something is being written.
   let writing = false;
   if (!c.busy && !reviewing) every(5000, async () => {
     const fresh = writing ? null : await api("vendor/case").catch(() => null);

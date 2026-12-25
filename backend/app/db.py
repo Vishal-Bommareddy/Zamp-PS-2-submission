@@ -9,7 +9,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     uid TEXT NOT NULL UNIQUE,
-    role TEXT NOT NULL CHECK (role IN ('vendor', 'reviewer', 'admin')),
+    role TEXT NOT NULL CHECK (role IN ('vendor', 'approver', 'admin')),
     password TEXT NOT NULL,
     must_change INTEGER NOT NULL DEFAULT 0,
     bad_tries INTEGER NOT NULL DEFAULT 0,
@@ -44,13 +44,13 @@ CREATE TABLE IF NOT EXISTS cases (
     questions INTEGER NOT NULL DEFAULT 0,
     pending_reply TEXT,               -- 'message' or 'changes' until the agent has handled it
     response TEXT NOT NULL DEFAULT '',  -- what the AI suggests saying to the last message
-    reviewer_asked INTEGER NOT NULL DEFAULT 0,
+    approver_asked INTEGER NOT NULL DEFAULT 0,
     pan TEXT NOT NULL DEFAULT '',
     account TEXT NOT NULL DEFAULT '',
     ids TEXT NOT NULL DEFAULT '[]',
     linked TEXT NOT NULL DEFAULT '[]',
     waiting_since TEXT,
-    message_seen INTEGER NOT NULL DEFAULT 0,  -- the newest message a reviewer has opened
+    message_seen INTEGER NOT NULL DEFAULT 0,  -- the newest message an approver has opened
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -88,7 +88,7 @@ CREATE TABLE IF NOT EXISTS events (   -- the log; rows are only ever added
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
     case_id INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
-    sender TEXT NOT NULL CHECK (sender IN ('vendor', 'agent', 'reviewer')),
+    sender TEXT NOT NULL CHECK (sender IN ('vendor', 'agent', 'approver')),
     text TEXT NOT NULL,
     read_by_agent INTEGER NOT NULL DEFAULT 1,
     pressure INTEGER NOT NULL DEFAULT 0,      -- it tries to influence the decision

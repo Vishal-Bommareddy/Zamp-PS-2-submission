@@ -120,3 +120,17 @@ def test_pan_letter_must_fit_the_business():
     assert ids.pan_fits_type("AACFK0000N", "llp") and ids.pan_fits_type("AACFK0000N", "partnership")
     assert not ids.pan_fits_type("AACFK0000N", "private_company")
     assert not ids.pan_fits_type("AAACN0000A", "proprietorship")
+
+
+@pytest.mark.parametrize("country, number, expected", [
+    ("United Arab Emirates", "100000000000003", "fits"), ("united arab emirates", "10000000000000", "wrong"),
+    ("United Arab Emirates", "29AAACN0000A1ZH", "wrong"), ("United Kingdom", "GB123456789", "fits"),
+    ("United Kingdom", "123456789012", "fits"), ("United Kingdom", "DE123456789", "wrong"),
+    ("United States", "12-3456789", "fits"), ("United States", "123456789", "fits"), ("United States", "12-345678", "wrong"),
+    ("Singapore", "12345678A", "fits"), ("Singapore", "201912345K", "fits"), ("Singapore", "T09LL0001B", "fits"),
+    ("Singapore", "AAACN0000A", "wrong"), ("Germany", "DE123456789", "fits"), ("Germany", "DE012345678", "wrong"),
+    ("Nepal", "600000001", "unknown"), ("Nepal", "AAACN0000A", "wrong"),
+])
+def test_foreign_tax_numbers(country, number, expected):
+    from app.tax_ids import judge
+    assert judge(country, number) == expected

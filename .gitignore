@@ -13,3 +13,6 @@ __pycache__/
 *.db
 *.db-*
 backend/uploads/
+
+# Server login keys. Never commit these.
+keys/

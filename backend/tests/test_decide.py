@@ -14,7 +14,7 @@ def result(*statuses, tries_left=False, attempts=None, check="H1"):
 @pytest.mark.parametrize("statuses, tries_left, expected", [
     (["pass", "cleared", "not_applicable", "info"], False, "approved"),
     (["pass", "vendor"], False, "waiting"),
-    (["vendor", "review"], False, "waiting"),  # paperwork first, so the reviewer gets a complete case
+    (["vendor", "review"], False, "waiting"),  # paperwork first, so the approver gets a complete case
     (["vendor", "error"], True, "retrying"),
     (["vendor", "error"], False, "review"),
     (["reject", "error", "review", "vendor"], True, "rejected"),

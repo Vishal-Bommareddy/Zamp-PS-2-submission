@@ -3,7 +3,7 @@ import { $, $$, api, count, field, go, html, icon, pause, press, problem } from 
 import { frame } from "./staff.js";
 import { me } from "./main.js";
 
-const ROLE = { vendor: "Vendor", reviewer: "Approver", admin: "Admin" };
+const ROLE = { vendor: "Vendor", approver: "Approver", admin: "Admin" };
 
 export async function people() {
   const isAdmin = me.role === "admin";
@@ -14,7 +14,7 @@ export async function people() {
   $("main").innerHTML = html`<h1>${isAdmin ? "Who can sign in" : "Add a vendor"}</h1>
     <p class="after">They get a user ID and a temporary password, which they change the first time they sign in.</p>
     <form class="panel narrow" id="add" novalidate>${field("uid", "User ID", { hint: "For example, verma.signs" })}
-      ${isAdmin ? html`<div class="choice" role="group" aria-label="Role">${["vendor", "reviewer", "admin"].map((r, i) => html`<button type="button" data-role="${r}" aria-pressed="${i === 0}">${ROLE[r]}</button>`)}</div>` : ""}
+      ${isAdmin ? html`<div class="choice" role="group" aria-label="Role">${["vendor", "approver", "admin"].map((r, i) => html`<button type="button" data-role="${r}" aria-pressed="${i === 0}">${ROLE[r]}</button>`)}</div>` : ""}
       <button class="button fit">Create account</button></form><div id="made"></div>
     ${isAdmin ? html`<section><h2 id="total"></h2><table class="table"><thead><tr><th>User ID</th><th>Role</th><th></th></tr></thead><tbody id="users"></tbody></table></section>
       <section><h2>Start the demo again</h2><p>This deletes every application and its files. Accounts and your form setup stay.</p>

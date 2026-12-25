@@ -1,9 +1,10 @@
 """The words on the case page. Change headlines and labels here; nothing here affects a decision."""
 from .checks import DOC_LABELS, ERROR, REJECT, REVIEW, VENDOR
 from .names import tidy
+from .tax_ids import known, the
 
 # Which problem leads the page when there are several.
-ORDER = ["D3", "E1", "H10", "H8", "E3", "E2", "E4", "H9", "H11", "B4", "B1", "B2", "B3", "C",
+ORDER = ["D3", "E1", "H10", "H8", "E3", "E2", "E4", "H9", "H12", "H11", "B4", "B1", "B2", "B3", "C",
          "H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "AI"]
 
 # The queue shows one short line per vendor.
@@ -19,7 +20,7 @@ SHORT_HOLDER = {"stranger": "Account in another name", "unsure": "Account name i
 
 # "Everything else checks out": the questions we asked, and the checks behind each.
 QUESTIONS = [
-    ("business", "Real, active business", ("H3", "H4", "H5", "H8", "B1", "B2", "B3", "B4", "H11")),
+    ("business", "Real, active business", ("H3", "H4", "H5", "H8", "H12", "B1", "B2", "B3", "B4", "H11")),
     ("owner", "Registered to", ("E2",)),
     ("documents", "Documents match the form", ("H1", "D1", "D2", "H2", "H6", "H7")),
     ("bank", "Bank account is theirs", ("H9", "E1", "E4")),
@@ -62,6 +63,8 @@ def problems_in(run: dict | None) -> list[dict]:
 
 def lead_problem(case: dict, run: dict | None) -> dict | None:
     found = problems_in(run)
+    if case["status"] == "waiting":  # lead with what the vendor has to fix
+        found = [f for f in found if f["status"] == VENDOR] or found
     # A case that ran out of tries is about that issue, not a smaller one.
     tired = [f for f in found if case["attempts"].get(f["issue"]) and case["status"] == "review"]
     if found and found[0]["status"] in (REJECT, REVIEW):
@@ -79,6 +82,8 @@ def short_reason(case: dict, run: dict | None, silent: bool = False) -> str:
         return "Every check passed" if case["status"] == "approved" else ""
     if f.get("kind") == "insisted":
         return "Says their details are correct" if f["check"] not in ("D1", "D2", "C") else "Says the document is correct"
+    if f["check"] == "H12":
+        return "No tax number" if f.get("kind") == "missing" else "Tax number doesn't fit the country"
     if f["check"] == "H11" and f.get("kind"):
         return {"foreign": "Outside India", "type": "Unusual type of business"}.get(f["kind"], "Can't give the required proof")
     if f["check"] == "E1":
@@ -104,7 +109,8 @@ def tell(case: dict, run: dict | None, other_names: dict[int, str]) -> dict:
     if not f:
         return _all_good(case, who, by_check)
 
-    make = {"E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E2": _official, "E4": _cheque}
+    make = {"E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E2": _official, "E4": _cheque} | ({"H12": _tax_number} if f.get("kind") == "wrong" else {}) | (
+        {"H11": _abroad} if f.get("kind") == "foreign" and by_check.get("H12", {}).get("status") in ("pass", "info") else {})
     told = make[f["check"]](f, who, form, by_check, other_names) if f["check"] in make and f.get("kind") != "insisted" else _plain(f, who, run, case)
     if case["status"] == "approved":
         told["note"] = f"Approved by {case['decided_by']}. " + told["note"]
@@ -156,7 +162,7 @@ def _holder(f, who, form, by_check, _others):
         headline, note = f"{own(who)} bank account looks shared", "More than one person's name is on the account."
     elif kind == "related":
         note = f"{holder} is named as a partner or director. Some companies allow this and others don't."
-    # What a reviewer can ask for: names from the registry only, never the name typed in the form.
+    # What an approver can ask for: names from the registry only, never the name typed in the form.
     trade = value(by_check.get("E2"), "registry", "trade name")
     allowed = [n for n in dict.fromkeys([trade if sole and trade != "none" else "", registered]) if n]
     return {"headline": headline, "note": note, "feature": _names(rows), "account_names": allowed}
@@ -178,6 +184,21 @@ def _registry(f, who, form, by_check, _others):
             "note": "" if state else f["text"],
             "feature": _facts([("GSTIN they gave", form.get("gstin", ""), True),
                                ("GST registry says", (state or "not found").capitalize(), False)])}
+
+
+def _tax_number(f, who, form, by_check, _others):
+    place = the(known(form.get("country")) or form.get("country", ""))
+    return {"headline": f"{own(who)} tax number doesn't fit {place}", "note": f["text"] + ".",
+            "feature": _facts([("Country they gave", form.get("country", ""), True), ("Tax number they gave", form.get("tax_id", ""), False)])}
+
+
+def _abroad(f, who, form, by_check, _others):
+    """Being abroad isn't a fault, but it means almost nothing could be confirmed."""
+    place = the(known(form.get("country")) or form.get("country", ""))
+    shape = "has the right format, but" if by_check["H12"]["status"] == "pass" else "can't be checked for its format, and"
+    return {"headline": f"{who} is based in {place}", "partial": True,
+            "note": f"The tax number {shape} we can't look up businesses or bank accounts there. Please check this vendor yourself.",
+            "feature": _facts([("Country they gave", form.get("country", ""), True), ("Tax number they gave", form.get("tax_id", ""), True)])}
 
 
 def _duplicate(f, who, form, by_check, others):
@@ -220,7 +241,7 @@ def _plain(f, who, run, case):
     if f["check"] == "H11" and f.get("kind"):
         must, kind = case["setup"]["business_proof"]["must"], case["form"].get("business_type_other")
         headline = {
-            "foreign": f"{who} is based in {case['form'].get('country')}",
+            "foreign": f"{who} is based in {the(known(case['form'].get('country')) or case['form'].get('country', ''))}",
             "type": f"{who} is a {lower_first(kind)}" if kind else f"{who} isn't a standard type of business",
             "proof": f"{who} doesn't have a GSTIN" if must == ["gstin"] else f"{who} can't give the proof of business you require",
         }[f["kind"]]

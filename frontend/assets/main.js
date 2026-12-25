@@ -18,7 +18,7 @@ async function signIn() {
   const here = stillHere(), demo = await api("demo").catch(() => ({ on: false }));
   if (!here()) return;
   // Someone who was sent the link has no account, so the way in comes first.
-  alone(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="reviewer">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div><h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
+  alone(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div><h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
     <button class="button ${demo.on ? "second" : ""} fit">Sign in</button></form>`);
   const form = $("form"); if (!demo.on) form.uid.focus();
   $$("[data-try]").forEach(b => b.onclick = async () => {
@@ -57,7 +57,7 @@ const only = (roles, page) => async (...parts) => {
   if (!roles.includes(me.role)) return go("/", true);
   return page(...parts);
 };
-const everyone = ["vendor", "reviewer", "admin"], team = ["reviewer", "admin"];
+const everyone = ["vendor", "approver", "admin"], team = ["approver", "admin"];
 
 setRoutes([
   [/^\/sign-in$/, signIn],
