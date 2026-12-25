@@ -1,5 +1,5 @@
 // What a vendor sees: one form, then one page that says where things stand.
-import { $, $$, api, app, count, every, field, go, html, icon, pause, press, problem, select, stillHere } from "./lib.js";
+import { $, $$, api, app, count, every, field, go, html, icon, logo, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
 import { me } from "./main.js";
 import { bubbles } from "./staff.js";
 import { profile, wireProfile } from "./sidebar.js";
@@ -39,13 +39,13 @@ function watch(form) {
   form.addEventListener("focusout", e => { const text = badFormat(e.target.name, e.target.value?.trim()); if (text) problem(e.target.name, text, form); });
 }
 
-const page = content => { app.innerHTML = html`<div class="visitor"><header><span class="brand">Vendor Onboarding</span>${profile()}</header><main>${content}</main></div>`; wireProfile(); };
+const page = content => { app.innerHTML = html`<div class="visitor"><header><span class="brand">${logo}</span>${profile()}</header><main>${content}</main></div>`; wireProfile(); };
 const upload = (slot, label) => html`<div class="field upload" data-field="file:${slot}" data-slot="${slot}"><span>${label}</span><label class="drop"><input type="file" accept=".pdf,.jpg,.jpeg,.png"><b>Choose a file</b><em>PDF, JPG or PNG, up to 5 MB</em></label></div>`;
 const tick = (name, label) => html`<label class="tick"><input type="checkbox" name="${name}"><span>${label}</span></label>`;
 const shown = box => !box.closest("[hidden]");
 
 export async function home() {
-  document.title = "Your application";
+  setTitle("Your application");
   const here = stillHere();
   page(html`<div class="bones"><div class="bone" style="width:70%;height:40px"></div><div class="bone" style="width:50%;height:18px"></div><div class="bone" style="height:220px;margin-top:40px"></div></div>`);
   const [mine, setup] = await Promise.all([api("vendor/case"), api("vendor/form")]);

@@ -255,3 +255,34 @@ def test_simple_passwords_work_on_a_laptop_but_never_on_the_live_site(tmp_path, 
     with TestClient(create_app(settings, sleep=lambda s: None)) as client:  # runs the start-up step
         for uid in ("admin", "approver", "vendor"):
             assert client.post("/api/sign-in", json={"uid": uid, "password": uid}).status_code == expected
+
+
+def test_setting_a_password_on_the_server(app):
+    from app.set_password import set_password
+    accounts = app.state.accounts
+    assert set_password(accounts, "boss", "admin", PASSWORD) == "Created boss"
+    assert set_password(accounts, "boss", "admin", PASSWORD + "2") == "New password set for boss"
+    client = TestClient(app)
+    assert client.post("/api/sign-in", json={"uid": "boss", "password": PASSWORD}).status_code == 400
+    assert client.post("/api/sign-in", json={"uid": "boss", "password": PASSWORD + "2"}).json()["role"] == "admin"
+    for uid, role, password in (("boss", "admin", "short"), ("boss", "approver", PASSWORD), ("admin2", "admin", "admin2")):
+        with pytest.raises(auth.AuthError):
+            set_password(accounts, uid, role, password)
+
+
+def test_photos_are_opened_one_at_a_time(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import sleep
+    from app import files
+    open_now, most, real = [], [], files.Image.open
+
+    def slow(*args, **more):
+        open_now.append(1)
+        most.append(len(open_now))
+        sleep(0.03)
+        open_now.pop()
+        return real(*args, **more)
+    monkeypatch.setattr(files.Image, "open", slow)
+    with ThreadPoolExecutor(4) as pool:
+        assert set(pool.map(lambda _: files.check_file("a.png", png(), 5), range(4))) == {".png"}
+    assert max(most) == 1

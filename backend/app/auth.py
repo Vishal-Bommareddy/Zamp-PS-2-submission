@@ -152,6 +152,11 @@ class Accounts:
         self._check_strength(user["uid"], new)
         self._set(user["id"], new, must_change=0)
 
+    def replace_password(self, user: dict, password: str):
+        """For the person who runs the server. Everyone using the account is signed out."""
+        self._check_strength(user["uid"], password)
+        self._set(user["id"], password, must_change=0)
+
     def reset_password(self, uid: str) -> str:
         with self.db.open() as db:
             row = db.execute("SELECT id FROM users WHERE uid = ?", [uid.strip().lower()]).fetchone()

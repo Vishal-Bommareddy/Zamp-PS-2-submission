@@ -1,5 +1,5 @@
 // Accounts, and what the form asks for.
-import { $, $$, api, count, field, go, html, icon, pause, press, problem } from "./lib.js";
+import { $, $$, api, count, field, go, html, icon, pause, press, problem, setTitle } from "./lib.js";
 import { frame } from "./staff.js";
 import { me } from "./main.js";
 
@@ -7,7 +7,7 @@ const ROLE = { vendor: "Vendor", approver: "Approver", admin: "Admin" };
 
 export async function people() {
   const isAdmin = me.role === "admin";
-  document.title = isAdmin ? "Accounts" : "Add a vendor";
+  setTitle(isAdmin ? "Accounts" : "Add a vendor");
   const here = await frame("people", "");
   const users = isAdmin ? await api("users") : [];
   if (!here()) return;
@@ -59,7 +59,7 @@ const START = {
 const typeOf = setup => ({ Standard: "standard", Flexible: "flexible" }[setup.name] || "custom");
 
 export async function setup() {
-  document.title = "What we ask for";
+  setTitle("What we ask for");
   const here = await frame("setup", "");
   const { current, presets, proof_labels } = await api("setup");
   if (!here()) return;

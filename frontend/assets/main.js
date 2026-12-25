@@ -1,5 +1,5 @@
 // Sign-in, and which screen belongs to which address and role.
-import { $, $$, api, app, field, go, html, press, setRoutes, show, stillHere } from "./lib.js";
+import { $, $$, api, app, field, go, html, logo, press, setRoutes, setTitle, show, stillHere } from "./lib.js";
 import * as staff from "./staff.js";
 import * as admin from "./admin.js";
 import * as vendor from "./vendor.js";
@@ -11,14 +11,16 @@ export async function signOut() {
   me = null; go("/sign-in");
 }
 
-const alone = content => { app.innerHTML = html`<main class="door"><p class="brand">Vendor Onboarding</p>${content}</main>`; };
+const alone = content => { app.innerHTML = html`<main class="door"><p class="brand">${logo}</p>${content}</main>`; };
+// The sign-in page is the front door, so it introduces the product too.
+const welcome = content => { app.innerHTML = html`<main class="welcome"><div class="poster">${logo}<p>Vendor onboarding</p></div><div class="door">${content}</div></main>`; };
 
 async function signIn() {
-  document.title = "Sign in";
+  setTitle("Sign in");
   const here = stillHere(), demo = await api("demo").catch(() => ({ on: false }));
   if (!here()) return;
   // Someone who was sent the link has no account, so the way in comes first.
-  alone(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div><h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
+  welcome(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div><h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
     <button class="button ${demo.on ? "second" : ""} fit">Sign in</button></form>`);
   const form = $("form"); if (!demo.on) form.uid.focus();
   $$("[data-try]").forEach(b => b.onclick = async () => {
@@ -33,7 +35,7 @@ async function signIn() {
 }
 
 async function password() {
-  document.title = "Change password";
+  setTitle("Change password");
   alone(html`<h1>${me.must_change ? "Choose your own password" : "Change your password"}</h1><form class="panel" novalidate>
     ${field("current", me.must_change ? "The password you were sent" : "Current password", { type: "password", extra: "current-password" })}
     ${field("fresh", "New password", { type: "password", hint: "At least 10 characters", extra: "new-password" })}

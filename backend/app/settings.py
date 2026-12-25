@@ -7,12 +7,13 @@ from dotenv import load_dotenv
 
 BACKEND = Path(__file__).resolve().parent.parent
 load_dotenv(BACKEND / ".env")
+DATA = Path(os.getenv("DATA_DIR") or BACKEND)  # on the server, data lives apart from the code
 
 
 @dataclass
 class Settings:
-    db_path: Path = BACKEND / "app.db"
-    uploads: Path = BACKEND / "uploads"
+    db_path: Path = DATA / "app.db"
+    uploads: Path = DATA / "uploads"
 
     # Unsuccessful replies allowed per issue before a person takes over.
     limits: dict = field(default_factory=lambda: {"general": 3, "bank": 2, "activity": 1})

@@ -92,7 +92,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         cases.process(case_id)
         cases.send_emails(case_id)
 
-    app = FastAPI(title="Vendor Onboarding", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Arka", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.accounts, app.state.cases = accounts, cases
 
     # ---------- errors ----------

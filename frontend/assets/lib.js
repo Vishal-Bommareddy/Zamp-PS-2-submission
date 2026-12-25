@@ -12,6 +12,13 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 export const app = $("#app");
 export const icon = (name, state = "") => html`<span class="icon ${state}" aria-hidden="true">${name}</span>`;
 
+// ---------- the brand ----------
+// Drawn by hand: the first letter holds the sun. Its own group, so the side bar can fold down to it.
+export const logo = html`<svg class="logo" viewBox="0 0 88 31" role="img" aria-label="Arka" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="19" r="9"/><path d="M21 10v18"/><circle class="sun" cx="12" cy="19" r="4.1" stroke="none"/>
+  <g class="rest"><path d="M31 10v18M31 19a9 9 0 0 1 8.5-9M48 2.5V28M59 10 48 20.5M52.3 16.6 60 28M85 10v18"/><circle cx="76" cy="19" r="9"/></g></svg>`;
+export const setTitle = name => { document.title = name ? `${name} · Arka` : "Arka"; };
+
 // ---------- talking to the server ----------
 export class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 

@@ -1,6 +1,7 @@
 /* Layout for each screen. Colours, type, corners and controls come from system.css. */
 [hidden]{display:none!important}
-.brand{font-weight:600;font-size:17px;text-decoration:none}
+.brand{display:block;width:fit-content;border-radius:8px}
+.logo{display:block;height:26px;width:auto;overflow:visible} .logo .sun{fill:var(--act)}
 
 /* ---------- staff frame ---------- */
 .app{--full:264px;--rail:72px;--nav:var(--full);display:grid;grid-template-columns:var(--nav) minmax(0,1fr);min-height:100vh;max-width:1520px}
@@ -19,7 +20,10 @@
 .text{white-space:nowrap;transition:opacity .18s ease .1s}
 [data-nav=rail] :is(.text,.count){opacity:0;transition:opacity .1s ease}
 .fold{border:0;background:none;border-radius:12px;color:var(--ink-2);cursor:pointer;transition:background .15s,color .15s} .fold:hover{background:var(--well-2);color:var(--ink)}
-.top .brand{margin-left:0}
+/* Folded, only the first letter of the name is left. It never moves; pointing at it brings up the button. */
+.top{position:relative;height:44px} .top .brand{margin:-3px 0 0 14px} .top .rest{transition:opacity .18s ease .1s} [data-nav=rail] .top .rest{opacity:0;transition:opacity .1s ease}
+.top .fold{position:absolute;top:0;left:calc(var(--full) - 72px)}
+[data-nav=rail] .top .fold{left:0;opacity:0;background:var(--well-2);color:var(--ink);transition:opacity .15s} [data-nav=rail] .top:hover .fold,[data-nav=rail] .top .fold:focus-visible{opacity:1}
 
 .item{position:relative;height:44px;text-decoration:none;color:var(--ink-2);transition:color .15s} .item>*{position:relative}
 /* the highlight follows the bar's width, so it folds with it */
@@ -121,11 +125,15 @@ aside{padding:28px 28px 28px 0}
 .button.wide{width:fit-content;padding:0 28px 1px;border-radius:12px;margin-top:var(--s6);text-decoration:none}
 
 /* ---------- forms ---------- */
+.welcome{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);min-height:100vh;min-height:100dvh}
+.poster{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s5);padding:clamp(28px,4vw,56px);background:var(--ink);color:#fff} .poster .logo{height:clamp(56px,7vw,104px)} .poster p{font:500 clamp(18px,1.6vw,22px)/1.3 var(--font)}
+.poster ::selection{color:var(--ink)}
 .door{max-width:440px;margin:0 auto;padding:12vh 24px 48px} .door h1{margin:var(--s6) 0 var(--s5)} .door .small{margin:var(--s4) 4px 0} .door h2{margin:var(--s6) 0 var(--s4)}
 .try{display:grid;grid-template-columns:1fr 1fr;gap:10px} .try .button{border-radius:12px}
 /* the whole sign-in page fits a small laptop without scrolling */
 .door:has(.try){padding-top:clamp(24px,7vh,88px);padding-bottom:24px} .door:has(.try) h1{margin:var(--s5) 0 var(--s4)} .door:has(.try) h2{margin:28px 0 14px}
 .door:has(.try) form.panel{gap:14px;margin-top:0} .door:has(.try) .button{height:50px}
+.welcome .door{width:100%;margin:auto;padding:24px} .welcome .door h1{margin-top:0}
 .button.second{background:var(--well-2);color:var(--ink)} .button.second:hover{background:var(--line)}
 .notice{margin-top:var(--s5);padding:14px 16px 15px;border-radius:12px;background:var(--well);max-width:62ch}
 .visitor{max-width:760px;margin:0 auto;padding:28px 24px var(--s7)} .visitor header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:var(--s7)} .visitor header{align-items:center}
@@ -156,6 +164,8 @@ main>form.panel,#made .panel{margin-top:var(--s6)} #made .panel{margin-top:var(-
   .side{grid-row:auto} .rail,[data-nav=rail] .rail{position:relative;width:100%;height:auto;padding:10px 12px;overflow:visible;transition:none}
   [data-nav=rail] :is(.text,.count){opacity:1} .links{width:100%} .profile{position:absolute;top:8px;right:12px;width:48px;height:48px} .profile .text{display:none} .visitor .profile{position:static;width:48px;padding:0}
   .rail>.menu{display:grid;grid-template-rows:0fr;margin:0;padding:0;overflow:visible;visibility:hidden;transition:grid-template-rows .3s var(--ease),visibility 0s .3s} [data-menu=open] .rail>.menu{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .3s var(--ease),visibility 0s}
+  .top .fold,[data-nav=rail] .top .fold{left:auto;right:52px;opacity:1;background:none} [data-nav=rail] .top .rest{opacity:1} .top .brand{margin-left:8px}
+  .welcome{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr} .poster{gap:10px;padding:24px} .poster .logo{height:40px} .poster p{font-size:16px} .welcome .door{margin:0 auto;padding:28px 24px}
   .links{overflow:hidden;min-height:0} [data-nav=rail] .queue{grid-template-rows:1fr;opacity:1;visibility:inherit;transition:none} [data-nav=rail] .item:before{width:100%}
   .people a{grid-template-columns:1fr auto} .people a>:nth-child(2){grid-row:2;grid-column:1/-1} .fine li,.fine.two li{grid-template-columns:20px 1fr} .fine li span:last-child{grid-column:2}
   .grid{grid-template-columns:1fr} .asks li{grid-template-columns:1fr;gap:var(--s3)} .name{gap:8px} .tray{--o:11px;--g:3px;gap:2px} .line{font-size:22px} section{margin-top:48px}

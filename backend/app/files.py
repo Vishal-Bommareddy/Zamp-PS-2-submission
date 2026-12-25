@@ -3,12 +3,14 @@ import io
 import secrets
 import warnings
 from pathlib import Path
+from threading import Lock
 
 from PIL import Image
 from pypdf import PdfReader
 
 MAX_PAGES = 20
 Image.MAX_IMAGE_PIXELS = 50_000_000
+ONE_PHOTO = Lock()  # opening a huge photo takes about 200 MB, so they wait their turn
 
 
 class FileError(Exception):
@@ -25,7 +27,7 @@ def check_file(filename: str, content: bytes, max_mb: int) -> str:
         return _check_pdf(filename, content)
     if content.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
         try:
-            with warnings.catch_warnings():
+            with ONE_PHOTO, warnings.catch_warnings():
                 warnings.simplefilter("error", Image.DecompressionBombWarning)
                 with Image.open(io.BytesIO(content), formats=("JPEG", "PNG")) as image:
                     image.load()

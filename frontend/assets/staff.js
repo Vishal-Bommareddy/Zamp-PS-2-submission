@@ -1,5 +1,5 @@
 // Screens for the approver. Admin sees the same cases without the decision box.
-import { $, $$, api, app, count, every, field, go, html, icon, lowerFirst, pause, press, problem, RESULT, stillHere, when } from "./lib.js";
+import { $, $$, api, app, count, every, field, go, html, icon, logo, lowerFirst, pause, press, problem, RESULT, setTitle, stillHere, when } from "./lib.js";
 import { me } from "./main.js";
 import { item, profile, saved, toggleButton, wireSidebar } from "./sidebar.js";
 
@@ -16,7 +16,7 @@ function sort(data) {
 export async function frame(current, content, side = "") {
   const here = stillHere(), admin = me.role === "admin";
   app.innerHTML = html`<div class="app ${side ? "with-aside" : ""}" data-nav="${saved()}"><nav class="side" aria-label="Vendors"><div class="rail">
-      <div class="top">${toggleButton()}<a class="brand text" href="/" data-link>Vendor Onboarding</a></div>
+      <div class="top"><a class="brand" href="/" data-link>${logo}</a>${toggleButton()}</div>
       <div class="menu"><div class="links"></div></div>${profile()}</div></nav>
     <main>${content}</main>${side ? html`<aside>${side}</aside>` : ""}</div>`;
   wireSidebar();
@@ -50,7 +50,7 @@ const bones = html`<div class="bone" style="width:300px;height:18px"></div><div 
 
 // ---------- start page ----------
 export async function home() {
-  document.title = "Vendor Onboarding";
+  setTitle();
   const here = await frame("home", html`<div class="bones">${bones}</div>`);
   if (!here()) return;
   const draw = () => {
@@ -70,7 +70,7 @@ export async function home() {
 // ---------- lists ----------
 export async function list(view) {
   const title = { waiting: "Waiting on vendors", approved: "Approved vendors", all: "All vendors" }[view];
-  document.title = title;
+  setTitle(title);
   const here = await frame(view, html`<div class="bones">${bones}</div>`);
   if (!here()) return;
   const rows = board[view];
@@ -83,7 +83,7 @@ export async function list(view) {
 // ---------- agent vs rules only ----------
 const RULES = { approved: "Approved", rejected: "Rejected", stopped: "Stopped" };
 export async function compare() {
-  document.title = "Agent impact";
+  setTitle("Agent impact");
   const here = await frame("compare", html`<div class="bones">${bones}</div>`);
   const rows = await api("compare");
   if (!here()) return;
@@ -144,7 +144,7 @@ export async function show(id) {
   if (!here()) return;
   if (c.busy) return go(`/case/${id}/live`, true);
   const who = c.form.business_name || `Vendor ${id}`;
-  document.title = who;
+  setTitle(who);
   drawCase(c, who);
   $("aside").innerHTML = html`<div class="stay">${decision(c, who)}<div class="files">${papers(c)}</div>${c.simulated ? html`<p class="small demo">Demo: registry and bank lookups are simulated.</p>` : ""}</div>`;
   if (c.actions.length) wire(c, who);
@@ -265,7 +265,7 @@ export async function live(id) {
   const known = new Map();  // what each check said last time
   if (!here()) return;
   const who = c.form.business_name || `Vendor ${id}`;
-  document.title = `Checking ${who}`;
+  setTitle(`Checking ${who}`);
   $("main").innerHTML = html`<p class="about"><a href="/case/${id}" data-link>${who}</a></p><h1></h1><ol class="stream" aria-live="polite"></ol>`;
   const title = () => {
     $("h1").innerHTML = html`${c.busy ? `Checking ${who}` : `How the agent checked ${who}`}`;

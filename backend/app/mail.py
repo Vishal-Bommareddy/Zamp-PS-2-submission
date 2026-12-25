@@ -17,7 +17,7 @@ class Mailer:
 
     def send(self, subject: str, body: str):
         message = EmailMessage()
-        message["From"] = f"Vendor Onboarding <{self.address}>"
+        message["From"] = f"Arka <{self.address}>"
         message["To"] = self.to
         message["Subject"] = subject
         message.set_content(body)
@@ -46,7 +46,7 @@ if __name__ == "__main__":  # .venv\Scripts\python -m app.mail   sends one test 
         print("Fill in EMAIL_ADDRESS, EMAIL_PASSWORD and APPROVER_EMAIL in backend/.env first")
     else:
         try:
-            mailer.send("Vendor Onboarding test", "If you can read this, milestone emails work.")
+            mailer.send("Arka test", "If you can read this, milestone emails work.")
             print("Sent. Check the approver's inbox, and the spam folder")
         except MailError as problem:
             print(problem)
