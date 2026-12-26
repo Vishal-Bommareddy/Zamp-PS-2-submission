@@ -1,12 +1,18 @@
 // Sign-in, and which screen belongs to which address and role.
-import { $, $$, api, app, field, go, html, logo, press, setRoutes, setTitle, show, stillHere } from "./lib.js";
+import { $, $$, arrive, signInFirst, api, app, field, go, html, logo, press, setRoutes, setTitle, show, stillHere } from "./lib.js";
 import * as staff from "./staff.js";
 import * as admin from "./admin.js";
 import * as vendor from "./vendor.js";
+import * as guest from "./guest.js";
 
 export let me = null;
 
+export const setMe = user => { me = user; };
 export async function signOut() {
+  if (me?.demo) return guest.leaving("out");  // their way back is worth seeing first
+  await endSession();
+}
+export async function endSession() {
   await api("sign-out", {}).catch(() => {});
   me = null; go("/sign-in");
 }
@@ -20,17 +26,21 @@ async function signIn() {
   const here = stillHere(), demo = await api("demo").catch(() => ({ on: false }));
   if (!here()) return;
   // Someone who was sent the link has no account, so the way in comes first.
-  welcome(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div><h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
+  welcome(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div>${demo.back?.length ? html`<p class="back">${demo.back.map(uid => html`<button type="button" class="link" data-back="${uid}">Go back to ${uid}</button>`)}</p>` : ""}<h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
     <button class="button ${demo.on ? "second" : ""} fit">Sign in</button></form>`);
   const form = $("form"); if (!demo.on) form.uid.focus();
   $$("[data-try]").forEach(b => b.onclick = async () => {
     const user = await press(b, "Opening", "", () => api("demo", { role: b.dataset.try }));
-    if (user) { me = user; go("/"); }
+    if (user) { me = user; arrive(); }
+  });
+  $$("[data-back]").forEach(b => b.onclick = async () => {
+    const user = await press(b, "Opening", "", () => api("demo", { role: "vendor", back: b.dataset.back }));
+    if (user) { me = user; arrive(); }
   });
   form.onsubmit = async e => {
     e.preventDefault();
     const user = await press($(".button", form), "Signing in", "", () => api("sign-in", { uid: form.uid.value, password: form.password.value }));
-    if (user) { me = user; go(user.must_change ? "/password" : "/"); }
+    if (user) { me = user; user.must_change ? go("/password") : arrive(); }
   };
 }
 
@@ -48,13 +58,13 @@ async function password() {
       await api("password", { current: form.current.value, new: fresh });
       me = await api("sign-in", { uid: me.uid, password: fresh });
     });
-    if (ok) go("/");
+    if (ok) arrive();
   };
 }
 
 // Every page except sign-in needs an account with the right role. The server checks this again.
 const only = (roles, page) => async (...parts) => {
-  if (!me) try { me = await api("me"); } catch { return go("/sign-in", true); }
+  if (!me) try { me = await api("me"); } catch { return signInFirst(); }
   if (me.must_change && location.pathname !== "/password") return go("/password", true);
   if (!roles.includes(me.role)) return go("/", true);
   return page(...parts);
@@ -67,8 +77,9 @@ setRoutes([
   [/^\/$/, only(everyone, () => me.role === "vendor" ? vendor.home() : staff.home())],
   [/^\/case\/(\d+)$/, only(team, id => staff.show(id))],
   [/^\/case\/(\d+)\/live$/, only(team, id => staff.live(id))],
-  [/^\/vendors\/(waiting|approved|all)$/, only(team, view => staff.list(view))],
+  [/^\/vendors\/(waiting|approved|finished|all)$/, only(team, view => staff.list(view))],
   [/^\/compare$/, only(team, () => staff.compare())],
+  [/^\/account$/, only(["vendor", "approver"], () => me.demo ? guest.account() : go("/", true))],
   [/^\/people$/, only(team, () => admin.people())],
   [/^\/setup$/, only(["admin"], () => admin.setup())],
 ]);

@@ -13,12 +13,13 @@ export async function people() {
   if (!here()) return;
   $("main").innerHTML = html`<h1>${isAdmin ? "Who can sign in" : "Add a vendor"}</h1>
     <p class="after">They get a user ID and a temporary password, which they change the first time they sign in.</p>
+    ${me.private ? html`<p class="notice">This vendor will only be in your copy of Arka. To add one everyone can see, sign in with the login you were given.</p>` : ""}
     <form class="panel narrow" id="add" novalidate>${field("uid", "User ID", { hint: "For example, verma.signs" })}
       ${isAdmin ? html`<div class="choice" role="group" aria-label="Role">${["vendor", "approver", "admin"].map((r, i) => html`<button type="button" data-role="${r}" aria-pressed="${i === 0}">${ROLE[r]}</button>`)}</div>` : ""}
       <button class="button fit">Create account</button></form><div id="made"></div>
     ${isAdmin ? html`<section><h2 id="total"></h2><table class="table"><thead><tr><th>User ID</th><th>Role</th><th></th></tr></thead><tbody id="users"></tbody></table></section>
-      <section><h2>Start the demo again</h2><p>This deletes every application and its files. Accounts and your form setup stay.</p>
-        <button type="button" class="plain" id="wipe">Delete all applications</button></section>` : ""}`;
+      <section><h2>Start the demo again</h2><p>This deletes every application, including visitors' own copies, and puts the sample cases back. Accounts and your form setup stay.</p>
+        <button type="button" class="plain" id="wipe">Start again</button></section>` : ""}`;
 
   let role = "vendor";
   $$("[data-role]").forEach(b => b.onclick = () => { role = b.dataset.role; $$("[data-role]").forEach(o => o.setAttribute("aria-pressed", o === b)); });
@@ -43,7 +44,7 @@ export async function people() {
   };
   const wipe = $("#wipe");
   if (wipe) wipe.onclick = async () => {
-    if (!wipe.dataset.sure) { wipe.dataset.sure = "1"; wipe.textContent = "Yes, delete them all"; wipe.classList.add("danger"); return; }
+    if (!wipe.dataset.sure) { wipe.dataset.sure = "1"; wipe.textContent = "Yes, delete and start again"; wipe.classList.add("danger"); return; }
     if (await press(wipe, "Deleting", "Deleted", () => api("reset-demo", {}))) { await pause(800); go("/"); }
   };
 }
@@ -73,9 +74,9 @@ export async function setup() {
         <div class="choice" role="group" aria-label="${label}">${[["must", "Required"], ["may", "Accepted"], ["no", "Don't ask"]].map(([s, text]) => html`<button type="button" data-proof="${p}" data-state="${s}" aria-pressed="${state(p) === s}">${text}</button>`)}</div></li>`)}</ul></section>
       <section><h2>Always asked</h2><ul class="fine two"><li>${icon("check_circle", "match")}<span>PAN and PAN card</span><span>Shows who is legally behind the business</span></li>
         <li>${icon("check_circle", "match")}<span>Bank account and cheque</span><span>Decides who gets paid, so it can't be turned off</span></li></ul></section>
-      <section><h2>Business activity</h2><p>The agent compares what they offer with what they're registered for.</p><div class="choice narrow" role="group" aria-label="Check their business activity">${[[true, "Check it"], [false, "Don't check"]].map(([v, text]) => html`<button type="button" data-activity="${v}" aria-pressed="${draft.check_activity === v}">${text}</button>`)}</div></section>
+      <section><h2>Business activity</h2><p>Arka compares what they offer with what they're registered for.</p><div class="choice narrow" role="group" aria-label="Check their business activity">${[[true, "Check it"], [false, "Don't check"]].map(([v, text]) => html`<button type="button" data-activity="${v}" aria-pressed="${draft.check_activity === v}">${text}</button>`)}</div></section>
       <section><h2>Your own requirements</h2>
-        <p>Name a document and write the rule in plain English. The agent reads it and checks.</p>
+        <p>Name a document and write the rule in plain English. Arka reads it and checks.</p>
         ${draft.custom.map((c, i) => html`<div class="panel own" data-own="${i}">${field(`label${i}`, "Document", { value: c.label, hint: "ISO certificate" })}${field(`rule${i}`, "Rule", { value: c.rule, hint: "Must not be expired" })}
           <div class="field"><span>If it doesn't meet the rule</span><div class="choice" role="group">${[["vendor", "Ask the vendor"], ["review", "Send it to an approver"]].map(([v, text]) => html`<button type="button" data-fail="${v}" aria-pressed="${c.if_it_fails === v}">${text}</button>`)}</div></div>
           <button type="button" class="link" data-remove>Remove</button></div>`)}

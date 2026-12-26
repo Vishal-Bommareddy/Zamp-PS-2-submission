@@ -68,6 +68,8 @@ ROUTES = [
     ("GET", "/api/vendor/form", {"vendor"}), ("GET", "/api/vendor/case", {"vendor"}),
     ("GET", "/api/vendor/case/{case_id}", {"vendor"}), ("POST", "/api/vendor/case", {"vendor"}),
     ("POST", "/api/vendor/case/{case_id}/reply", {"vendor"}),
+    ("GET", "/api/account", {"vendor", "approver", "admin"}), ("POST", "/api/account/keep", {"vendor", "approver", "admin"}),
+    ("POST", "/api/samples/reset", {"approver"}), ("DELETE", "/api/vendor/account", {"vendor"}),
     ("GET", "/api/cases", {"approver", "admin"}), ("GET", "/api/compare", {"approver", "admin"}), ("GET", "/api/cases/{case_id}", {"approver", "admin"}),
     ("GET", "/api/cases/{case_id}/events", {"approver", "admin"}),
     ("GET", "/api/cases/{case_id}/files/{upload_id}", {"approver", "admin"}),
@@ -200,12 +202,16 @@ def test_reset_demo_removes_cases_and_files(sign_in, tmp_path):
 def demo(tmp_path, monkeypatch):
     monkeypatch.setitem(auth.HASH_COST, "n", 2**8)
     return create_app(Settings(db_path=tmp_path / "demo.db", uploads=tmp_path / "uploads", demo=True,
-                               demo_vendors_a_day=2), sleep=lambda s: None)
+                               demo_visitors_a_day=2), sleep=lambda s: None)
 
 
-def visit(app, role, client=None):
+def visit(app, role, client=None, **more):
     client = client or TestClient(app)
-    return client, client.post("/api/demo", json={"role": role})
+    return client, client.post("/api/demo", json={"role": role} | more)
+
+
+def listed(client):
+    return {c["id"]: c["status"] for group in client.get("/api/cases").json().values() for c in group}
 
 
 def test_the_demo_is_closed_unless_switched_on(app):
@@ -216,14 +222,75 @@ def test_the_demo_is_closed_unless_switched_on(app):
 
 def test_a_visitor_can_apply_review_it_and_come_back(demo):
     client, answer = visit(demo, "vendor")
+    assert client.get("/api/demo").json() == {"on": True, "back": []}
     guest = answer.json()["uid"]
+    client.post("/api/sign-out")
+    assert visit(demo, "vendor", client)[1].json()["uid"] == guest, "nothing sent yet, so no need for another vendor"
     case_id = send(client).json()["id"]
     client.post("/api/sign-out")
     assert client.get("/api/me").status_code == 401
     visit(demo, "approver", client)
-    assert case_id in [c["id"] for group in client.get("/api/cases").json().values() for c in group]
+    assert case_id in listed(client)
     client.post("/api/sign-out")
-    assert visit(demo, "vendor", client)[1].json()["uid"] == guest
+    assert client.get("/api/demo").json()["back"] == ["nilgiri.office.supplies"]
+    assert visit(demo, "vendor", client, back="nilgiri.office.supplies")[1].status_code == 200
+    assert client.get("/api/vendor/case").json()["id"] == case_id
+    assert demo.state.cases.events(case_id)[0]["actor"] == "nilgiri.office.supplies"
+    client.post("/api/sign-out")
+    assert visit(demo, "vendor", client)[1].json()["uid"].startswith("guest-")
+    assert client.get("/api/vendor/case").json() is None
+
+
+def test_a_demo_vendor_can_sign_in_again_from_anywhere(demo):
+    client, _ = visit(demo, "vendor")
+    assert client.get("/api/account").json()["named"] is False
+    case_id = send(client).json()["id"]
+    own = client.get("/api/account").json()
+    assert own["uid"] == "nilgiri.office.supplies" and own["named"]
+    assert "password" not in client.get("/api/me").json() and "shown_password" not in client.get("/api/me").json()
+    elsewhere = TestClient(demo)
+    assert elsewhere.post("/api/sign-in", json={"uid": own["uid"], "password": own["password"]}).status_code == 200
+    assert elsewhere.get("/api/vendor/case").json()["id"] == case_id
+    other, _ = visit(demo, "vendor")
+    send(other)
+    assert other.get("/api/account").json()["uid"] == "nilgiri.office.supplies.2"
+
+
+@pytest.mark.parametrize("business, uid", [("Admin", "admin.2"), ("Approver!", "approver.2"), ("Café & Co", "cafe.co"),
+                                           ("शर्मा", "vendor."), ("X" * 80, "x" * 30),
+                                           ("Deccan Test Traders Private Limited", "deccan.test.traders.private"),
+                                           ("A" * 30 + " Ltd", "a" * 30)])
+def test_a_demo_vendor_never_takes_a_staff_name(demo, business, uid):
+    client, _ = visit(demo, "vendor")
+    send(client, form=VENDORS["V1"]["form"] | {"business_name": business})
+    got = client.get("/api/me").json()["uid"]
+    assert got.startswith(uid) if uid == "vendor." else got == uid
+    assert client.get("/api/me").json()["role"] == "vendor"
+
+
+def test_a_demo_vendor_can_delete_what_they_sent(demo):
+    client, _ = visit(demo, "vendor")
+    case_id, own = send(client).json()["id"], client.get("/api/account").json()
+    uploads = demo.state.cases.settings.uploads
+    assert [p for p in uploads.rglob("*") if p.is_file()]
+    with demo.state.cases.db.open() as db:
+        db.execute("UPDATE cases SET status = 'checking' WHERE id = ?", [case_id])
+    assert client.delete("/api/vendor/account").status_code == 400, "not while it is being checked"
+    with demo.state.cases.db.open() as db:
+        db.execute("UPDATE cases SET status = 'review' WHERE id = ?", [case_id])
+    assert client.delete("/api/vendor/account").json() == {"ok": True}
+    assert client.get("/api/me").status_code == 401 and client.get("/api/demo").json()["back"] == []
+    assert not [p for p in uploads.rglob("*") if p.is_file()]
+    assert TestClient(demo).post("/api/sign-in", json={"uid": own["uid"], "password": own["password"]}).status_code == 400
+    visit(demo, "approver", client)
+    assert client.get(f"/api/cases/{case_id}").status_code == 404
+
+
+def test_a_real_vendor_cannot_see_a_password_or_delete_themselves(sign_in):
+    client = sign_in("vendor")
+    case_id = send(client).json()["id"]
+    assert client.get("/api/account").status_code == 400
+    assert client.delete("/api/vendor/account").status_code == 400
     assert client.get("/api/vendor/case").json()["id"] == case_id
 
 
@@ -240,9 +307,8 @@ def test_the_demo_never_opens_the_admin_and_has_limits(demo):
     client, _ = visit(demo, "approver")
     assert client.get("/api/setup").status_code == 403
     assert client.post("/api/reset-demo").status_code == 403
-    assert client.post("/api/vendors", json={"uid": "another"}).status_code == 400
     assert client.post("/api/password", json={"current": "x", "new": PASSWORD}).status_code == 400
-    assert [visit(demo, "vendor")[1].status_code for _ in range(3)] == [200, 200, 400]
+    assert [visit(demo, "vendor")[1].status_code for _ in range(2)] == [200, 400], "two visitors a day here"
 
 
 @pytest.mark.parametrize("live, expected", [(False, 200), (True, 400)])

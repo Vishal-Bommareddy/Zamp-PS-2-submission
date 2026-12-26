@@ -104,6 +104,13 @@ CREATE TABLE IF NOT EXISTS emails (
     error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS spaces (   -- one private copy for each person who pressed "Try"
+    id TEXT PRIMARY KEY,
+    ticket TEXT NOT NULL UNIQUE,      -- what their browser remembers
+    kept INTEGER NOT NULL DEFAULT 0,
+    last_used TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS events_case ON events(case_id, id);
 CREATE INDEX IF NOT EXISTS uploads_case ON uploads(case_id);
 CREATE INDEX IF NOT EXISTS messages_case ON messages(case_id);
@@ -127,10 +134,20 @@ class Database:
             db.executescript(SCHEMA)
             for table, column, kind in (("cases", "message_seen", "INTEGER NOT NULL DEFAULT 0"),
                                         ("messages", "pressure", "INTEGER NOT NULL DEFAULT 0"),
-                                        ("cases", "insisted", "TEXT NOT NULL DEFAULT '[]'")):
+                                        ("cases", "insisted", "TEXT NOT NULL DEFAULT '[]'"),
+                                        ("users", "space", "TEXT NOT NULL DEFAULT ''"),  # see copies.py
+                                        ("cases", "space", "TEXT NOT NULL DEFAULT ''"),
+                                        ("users", "demo", "INTEGER NOT NULL DEFAULT 0"),
+                                        # only for accounts made by "Try": the data is made up, and the visitor needs to see it
+                                        ("users", "shown_password", "TEXT NOT NULL DEFAULT ''")):
                 if column not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
                     # a database made before this column existed
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            db.execute("UPDATE users SET demo = 1 WHERE uid = 'demo.approver' OR uid LIKE 'guest-%'")
+            # emails written before the product had a name; sent ones stay as they went out
+            for old, new in (("The agent stopped", "Arka stopped"), ("The agent rejected", "Arka rejected")):
+                db.execute("UPDATE emails SET body = replace(body, ?, ?) WHERE status != 'sent' AND body LIKE ?",
+                           [old, new, old + "%"])
             db.commit()
         finally:
             db.close()

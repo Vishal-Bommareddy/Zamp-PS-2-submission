@@ -1,8 +1,9 @@
 // What a vendor sees: one form, then one page that says where things stand.
 import { $, $$, api, app, count, every, field, go, html, icon, logo, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
-import { me } from "./main.js";
+import { leaving } from "./guest.js";
+import { me, setMe } from "./main.js";
 import { bubbles } from "./staff.js";
-import { profile, wireProfile } from "./sidebar.js";
+import { item, profile, saved, toggleButton, wireSidebar } from "./sidebar.js";
 
 const TYPES = [["proprietorship", "Sole owner (proprietorship)"], ["partnership", "Partnership"], ["llp", "LLP"], ["private_company", "Private limited company"], ["public_company", "Public limited company"], ["other", "Something else"]];
 const SIZES = [["micro", "Micro"], ["small", "Small"], ["medium", "Medium"], ["none", "Not registered as an MSME"]];
@@ -15,10 +16,16 @@ const PROOF = {
 
 // ---------- what a value must look like ----------
 const code = extra => v => v.toUpperCase().replace(extra ? /[^A-Z0-9-]/g : /[^A-Z0-9]/g, "");
+// The last character of a GSTIN is worked out from the other 14, so a typing mistake shows at once.
+export function lastOfGstin(v) {
+  const letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const total = [...v.slice(0, 14)].reduce((sum, c, i) => { const n = letters.indexOf(c) * (i % 2 ? 2 : 1); return sum + Math.floor(n / 36) + n % 36; }, 0);
+  return letters[(36 - total % 36) % 36];
+}
 const FORMAT = {
   email: { ok: /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}$/, say: "This isn't a valid email." },
   pan: { ok: /^[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]$/, max: 10, tidy: code(), say: "This isn't a valid PAN." },
-  gstin: { ok: /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, max: 15, tidy: code(), say: "This isn't a valid GSTIN." },
+  gstin: { ok: { test: v => /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v) && v[14] === lastOfGstin(v) }, max: 15, tidy: code(), say: "This isn't a valid GSTIN." },
   ifsc: { ok: /^[A-Z]{4}0[A-Z0-9]{6}$/, max: 11, tidy: code(), say: "This isn't a valid IFSC." },
   account_number: { ok: /^\d{9,18}$/, max: 18, tidy: v => v.replace(/\D/g, ""), say: "This isn't a valid account number." },
   company_number: { ok: /^([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}|[A-Z]{3}-?\d{4})$/, max: 21, tidy: code(true), say: "This isn't a valid company or LLP number." },
@@ -39,8 +46,18 @@ function watch(form) {
   form.addEventListener("focusout", e => { const text = badFormat(e.target.name, e.target.value?.trim()); if (text) problem(e.target.name, text, form); });
 }
 
-const page = content => { app.innerHTML = html`<div class="visitor"><header><span class="brand">${logo}</span>${profile()}</header><main>${content}</main></div>`; wireProfile(); };
-const upload = (slot, label) => html`<div class="field upload" data-field="file:${slot}" data-slot="${slot}"><span>${label}</span><label class="drop"><input type="file" accept=".pdf,.jpg,.jpeg,.png"><b>Choose a file</b><em>PDF, JPG or PNG, up to 5 MB</em></label></div>`;
+export function page(content, current = "home") {
+  app.innerHTML = html`<div class="app" data-nav="${saved()}"><nav class="side" aria-label="Menu"><div class="rail">
+      <div class="top"><a class="brand" href="/" data-link>${logo}</a>${toggleButton()}</div>
+      <div class="menu"><div class="links">${item("/", "description", "Your application", { current: current === "home" })}
+        ${me.demo ? html`${item("/account", "key", "Sign-in details", { current: current === "account" })}
+          ${me.uid.startsWith("guest-") ? "" : html`<button type="button" class="item" data-new title="Start as a new vendor"><span class="slot">${icon("add")}</span><span class="text">Start as a new vendor</span></button>`}` : ""}</div></div>${profile()}</div></nav>
+    <main class="visitor">${content}</main></div>`;
+  wireSidebar();
+  const fresh = $("[data-new]"); if (fresh) fresh.onclick = () => leaving("new");
+}
+const upload = (slot, label, types = ".pdf,.jpg,.jpeg,.png") => html`<div class="field upload" data-field="file:${slot}" data-slot="${slot}"><span>${label}</span><label class="drop"><input type="file" accept="${types}"><b>Choose a file</b><em>${allowed(types)}, up to 5 MB</em></label></div>`;
+const allowed = types => types === ".pdf" ? "PDF" : "PDF, JPG or PNG";
 const tick = (name, label) => html`<label class="tick"><input type="checkbox" name="${name}"><span>${label}</span></label>`;
 const shown = box => !box.closest("[hidden]");
 
@@ -50,10 +67,11 @@ export async function home() {
   page(html`<div class="bones"><div class="bone" style="width:70%;height:40px"></div><div class="bone" style="width:50%;height:18px"></div><div class="bone" style="height:220px;margin-top:40px"></div></div>`);
   const [mine, setup] = await Promise.all([api("vendor/case"), api("vendor/form")]);
   if (!here()) return;
-  mine ? status(mine, setup) : apply(setup);
+  mine ? status(mine, setup) : apply(setup, draft.of === me.id ? draft : {});
 }
 
 // ---------- applying ----------
+let draft = {};  // what was typed, so a look at another page doesn't lose it. Files have to be chosen again.
 const proofBlock = (p, must) => html`<div class="proof" data-proof="${p}">${PROOF[p].name ? field(PROOF[p].name, PROOF[p].label, { hint: PROOF[p].hint }) : ""}
   ${PROOF[p].file ? upload(...PROOF[p].file) : ""}${must ? "" : html`<button type="button" class="link" data-drop="${p}">Remove</button>`}</div>`;
 
@@ -61,8 +79,8 @@ function apply(setup, last = {}) {
   const { accept, must } = setup.business_proof, extra = accept.filter(p => !must.includes(p));
   const least = Math.max(setup.business_proof.at_least, must.length);
   const without = must.length === 1 ? `I don't have ${PROOF[must[0]].without}` : must.length ? "I don't have all of these" : "I don't have any of these";
-  page(html`<h1>Apply to become a vendor</h1><p class="after">Have your PAN card, a cancelled cheque and proof of registration ready. You can send photos.</p>
-    ${me.demo ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files, because other visitors can see them.</p>` : ""}
+  page(html`<h1>Apply to become a vendor</h1>
+    ${me.private ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files.</p>` : ""}
     <form novalidate>
       <section><h2>Your business</h2><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
         ${field("business_type_other", "Which type", { hint: "For example, a trust or society" })}
@@ -78,12 +96,13 @@ function apply(setup, last = {}) {
       <section class="india"><h2>Tax</h2><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div>${upload("pan_card", "PAN card")}</section>
       <section class="india"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.</p>
         <div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div>${upload("bank_proof", "Cancelled cheque or bank letter")}</section>
-      <section class="india">${tick("together", "All my documents are in one PDF")}<div id="one">${upload("combined", "Your PDF")}</div></section>
+      <section class="india">${tick("together", "All my documents are in one PDF")}<div id="one">${upload("combined", "Your PDF", ".pdf")}</div></section>
       ${setup.custom.length ? html`<section class="india"><h2>Also needed</h2>${setup.custom.map(c => html`${upload(`custom:${c.id}`, c.label + (c.required ? "" : " (optional)"))}<p class="small rule">${c.rule}</p>`)}</section>` : ""}
       <button class="button">Send application</button></form>`);
 
   const form = $("form");
   files(form); watch(form);
+  ["input", "change"].forEach(kind => form.addEventListener(kind, () => { draft = { ...read(form), of: me.id }; }));
   FIELDS.forEach(n => { if (last[n] && form[n]) form[n].value = last[n]; });
   if (last.country && last.country !== "India") { form.abroad.checked = true; form.country_pick.value = setup.countries.some(c => c.name === last.country) ? last.country : "other"; }
 
@@ -138,7 +157,7 @@ function apply(setup, last = {}) {
     if (stopAtProblem(form)) return;
     const data = { country: "India", ...read(form) };
     if (form.abroad.checked && form.country_pick.value !== "other") data.country = form.country_pick.value;
-    if (await press($(".button", form), "Sending", "Sent", () => api("vendor/case", pack({ form: JSON.stringify(data) }, form)))) { await pause(700); go("/"); }
+    if (await press($(".button", form), "Sending", "Sent", () => api("vendor/case", pack({ form: JSON.stringify(data) }, form)))) { if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
   };
 }
 
@@ -155,11 +174,11 @@ function files(root) {
     const box = input.closest(".drop"), where = input.closest("[data-field]");
     const draw = () => {
       const f = input.files[0]; box.classList.toggle("has", !!f);
-      $("b", box).textContent = f ? f.name : "Choose a file"; $("em", box).textContent = f ? "Choose a different file" : "PDF, JPG or PNG, up to 5 MB";
+      $("b", box).textContent = f ? f.name : "Choose a file"; $("em", box).textContent = f ? "Choose a different file" : `${allowed(input.accept)}, up to 5 MB`;
     };
     input.onchange = () => {
       const f = input.files[0];
-      const wrong = !f ? "" : f.size > 5 * 1024 * 1024 ? "This file is larger than 5 MB." : !/\.(pdf|jpe?g|png)$/i.test(f.name) ? "Choose a PDF, JPG or PNG." : "";
+      const wrong = !f ? "" : f.size > 5 * 1024 * 1024 ? "This file is larger than 5 MB." : !input.accept.split(",").some(t => f.name.toLowerCase().endsWith(t)) ? `Choose a ${allowed(input.accept)}.` : "";
       if (wrong) input.value = "";
       draw(); problem(where.dataset.field, wrong, where.parentElement);
     };
@@ -181,7 +200,7 @@ function pack(values, form) {
 
 // ---------- after applying ----------
 const TITLES = { "Checking your details": "We're checking your details", "Under review": "Your application is under review", Approved: "You're approved", "Not approved": "We couldn't approve your application", Closed: "This application is closed" };
-const NOTES = { "Checking your details": "This can take a minute or two. You can stay on this page.", "Under review": "Someone on our team is looking at it. We'll update you here.", Approved: "There's nothing more you need to do." };
+const NOTES = { "Checking your details": "This usually takes less than a minute.", "Under review": "Someone on our team is looking at it. We'll update you here.", Approved: "There's nothing more you need to do." };
 
 // Which field or file answers which request. Everything else stays one click away.
 const FIX = [
@@ -212,7 +231,7 @@ function status(c, setup) {
   // While a person has the case this is a chat: newest message last, box to write in below it.
   const conversation = c.messages.length ? html`<section><h2>Messages</h2><div class="talk"></div></section>` : "";
   page(html`<h1>${asks.length ? asks.length === 1 ? "We need one more thing from you" : `We need ${count(asks.length, "thing")} from you` : c.can_edit ? "We have a question for you" : TITLES[c.status]}</h1>
-    ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${a}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after">${c.busy ? html`<span class="spin"></span>` : ""}${NOTES[c.status]}</p>` : ""}
+    ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${a}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after">${c.busy ? html`<span class="spin"></span>` : ""}<span id="wait">${NOTES[c.status]}</span></p>` : ""}
     ${reviewing ? conversation : ""}
     ${c.can_reply ? html`<form class="panel reply" novalidate>
       ${c.can_edit && now(fixes).length ? html`<div class="grid">${now(fixes).map(input)}</div>` : ""}${c.can_edit ? now(papers).map(([s, l]) => upload(s, l)) : ""}
@@ -225,6 +244,7 @@ function status(c, setup) {
     ${reviewing ? "" : conversation}`);
   if (c.messages.length) talk(c.messages, reviewing);
   if (c.can_apply_again) $("#again").onclick = () => { writing = true; apply(setup, c.form); scrollTo(0, 0); };
+  if (c.busy) setTimeout(() => { if (here()) $("#wait").textContent = "This is taking longer than usual. You can come back later."; }, Math.max(0, 60 - c.busy_for) * 1000);
   if (c.busy) every(2000, async () => { const fresh = await api("vendor/case").catch(() => null); if (fresh && here() && !fresh.busy) go("/", true); });
   // An approver can step in at any time, so this page keeps itself current unless something is being written.
   let writing = false;

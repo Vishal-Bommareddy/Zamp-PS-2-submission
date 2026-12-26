@@ -29,7 +29,10 @@ class Settings:
 
     session_hours: int = 12
     demo: bool = os.getenv("DEMO", "false").strip().lower() == "true"  # "Try it" buttons on the sign-in page
-    demo_vendors_a_day: int = 60
+    demo_visitors_a_day: int = 60
+    demo_hours: int = 24  # a visitor's copy is deleted this long after its last use, unless they keep it
+    demo_vendors_each: int = 10
+    demo_invites_each: int = 5
     max_bad_passwords: int = 5
     lock_minutes: int = 15
     app_url: str = os.getenv("APP_URL", "").strip()  # used for links in emails

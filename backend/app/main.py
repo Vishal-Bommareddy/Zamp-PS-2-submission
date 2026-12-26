@@ -7,7 +7,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 
 from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -15,9 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .ai import NoAI
-from .auth import GUEST_DAYS, Accounts, AuthError
+from .auth import TICKET_DAYS, Accounts, AuthError
 from .cases import CaseError, Cases, NotFound
 from .checks import BUSINESS_TYPES
+from .copies import remove
 from .db import Database
 from .files import FileError, check_file, store_file
 from .form_setup import PRESETS, PROOF_LABELS, FormSetup
@@ -41,6 +42,7 @@ class SignIn(BaseModel):
 
 class TryDemo(BaseModel):
     role: str
+    back: str = ""
 
 
 class NewPassword(BaseModel):
@@ -83,10 +85,22 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
                     accounts.create(uid, role, password, simple_ok=not settings.secure_cookie)
                 except AuthError as problem:
                     log.error("The %s account from .env wasn't created: %s", role, problem)
+        accounts.copies.prepare()
+        accounts.copies.clean()
         stopped_midway = cases.unfinished()
         if stopped_midway:
             Thread(target=lambda: [work_on(i) for i in stopped_midway], daemon=True).start()
+        closing = Event()
+
+        def tidy():
+            while not closing.wait(1800):
+                try:
+                    accounts.copies.clean()
+                except Exception:  # try again in half an hour
+                    log.exception("Couldn't clear old copies")
+        Thread(target=tidy, daemon=True).start()
         yield
+        closing.set()
 
     def work_on(case_id: int):
         cases.process(case_id)
@@ -141,26 +155,40 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     vendor, approver, admin = role("vendor"), role("approver"), role("admin")
     staff = role("approver", "admin")
 
+    # A case in another copy answers "not found", whoever asks.
+    def may_see(case_id: int, user: dict = Depends(staff)) -> dict:
+        cases.check_space(case_id, user["space"])
+        return user
+
+    def may_decide(case_id: int, user: dict = Depends(approver)) -> dict:
+        cases.check_space(case_id, user["space"])
+        return user
+
     # ---------- signing in ----------
+
+    def remember(response: Response, ticket: str):
+        response.set_cookie(TICKET, ticket, httponly=True, samesite="strict", secure=settings.secure_cookie,
+                            max_age=TICKET_DAYS * 86400, path="/api/demo")
 
     @app.post("/api/sign-in")
     def sign_in(body: SignIn, response: Response):
         token, user = accounts.sign_in(body.uid, body.password)
         response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=settings.secure_cookie,
                             max_age=settings.session_hours * 3600)
+        if ticket := accounts.ticket_of(user):
+            remember(response, ticket)
         return user
 
     @app.get("/api/demo")
-    def demo():
-        return {"on": settings.demo}
+    def demo(guest: str | None = Cookie(None)):
+        return {"on": True, "back": accounts.can_go_back(guest)} if settings.demo else {"on": False}
 
     @app.post("/api/demo")
     def try_demo(body: TryDemo, response: Response, guest: str | None = Cookie(None)):
-        token, user, ticket = accounts.try_demo(body.role, guest)
+        token, user, ticket = accounts.try_demo(body.role, guest, body.back)
         options = dict(httponly=True, samesite="strict", secure=settings.secure_cookie)
         response.set_cookie(COOKIE, token, max_age=settings.session_hours * 3600, **options)
-        if ticket:
-            response.set_cookie(TICKET, ticket, max_age=GUEST_DAYS * 86400, path="/api/demo", **options)
+        remember(response, ticket)
         return user
 
     @app.post("/api/sign-out")
@@ -172,6 +200,24 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     @app.get("/api/me")
     def me(user: dict = Depends(signed_in)):
         return user
+
+    @app.get("/api/account")
+    def account(user: dict = Depends(signed_in)):
+        """A visitor's own user ID and password, to come back with later."""
+        return accounts.sign_in_details(user)
+
+    @app.post("/api/account/keep")
+    def keep_copy(user: dict = Depends(signed_in)):
+        accounts.only_visitor(user)
+        accounts.copies.keep(user["space"])
+        return {"ok": True}
+
+    @app.post("/api/samples/reset")
+    def reset_samples(user: dict = Depends(approver)):
+        """The visitor's sample cases go back to how they were. The vendors they made stay."""
+        accounts.only_visitor(user)
+        accounts.copies.reset_samples(user["space"])
+        return {"ok": True}
 
     @app.post("/api/password")
     def change_password(body: NewPassword, response: Response, user: dict = Depends(signed_in)):
@@ -242,8 +288,18 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
                files: list[UploadFile] = File([]), user: dict = Depends(vendor)):
         data, saved = form_data(form), save_files(files, slots)
         case_id = keep_or_delete(saved, lambda: cases.submit(user, data, saved))
+        accounts.name_guest(user, str(data.get("business_name", "")), case_id)
         background.add_task(work_on, case_id)
         return {"id": case_id}
+
+    @app.delete("/api/vendor/account")
+    def delete_vendor(response: Response, user: dict = Depends(vendor)):
+        """A visitor's vendor removes itself, its applications and its files."""
+        accounts.only_visitor(user, "vendor")
+        remove(cases.withdraw_all(user))
+        accounts.delete_guest(user)
+        response.delete_cookie(COOKIE)
+        return {"ok": True}
 
     @app.post("/api/vendor/case/{case_id}/reply")
     def reply(case_id: int, background: BackgroundTasks, text: str = Form(""), changes: str = Form("{}"),
@@ -267,22 +323,22 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
 
     @app.get("/api/cases")
     def dashboard(user: dict = Depends(staff)):
-        return cases.dashboard()
+        return cases.dashboard(user["space"])
 
     @app.get("/api/compare")
     def compare(user: dict = Depends(staff)):
-        return cases.compare()
+        return cases.compare(user["space"])
 
     @app.get("/api/cases/{case_id}")
-    def case(case_id: int, user: dict = Depends(staff)):
+    def case(case_id: int, user: dict = Depends(may_see)):
         return cases.full_view(case_id, can_act=user["role"] == "approver")
 
     @app.get("/api/cases/{case_id}/events")
-    def events(case_id: int, after: int = 0, user: dict = Depends(staff)):
+    def events(case_id: int, after: int = 0, user: dict = Depends(may_see)):
         return cases.events(case_id, after)
 
     @app.get("/api/cases/{case_id}/files/{upload_id}")
-    def view_file(case_id: int, upload_id: int, user: dict = Depends(staff)):
+    def view_file(case_id: int, upload_id: int, user: dict = Depends(may_see)):
         with db.open() as conn:
             row = conn.execute("SELECT path FROM uploads WHERE id = ? AND case_id = ?",
                                [upload_id, case_id]).fetchone()
@@ -291,7 +347,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         return FileResponse(row["path"])
 
     @app.post("/api/cases/{case_id}/decision")
-    def decision(case_id: int, body: ApproverAction, background: BackgroundTasks, user: dict = Depends(approver)):
+    def decision(case_id: int, body: ApproverAction, background: BackgroundTasks, user: dict = Depends(may_decide)):
         status = cases.decide_as_approver(user, case_id, body.action, body.reason, body.message,
                                           body.confirm_failed_checks)
         background.add_task(cases.send_emails, case_id)
@@ -300,9 +356,8 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     @app.post("/api/vendors")
     def add_vendor(body: NewUser, user: dict = Depends(staff)):
         """The temporary password is shown once and never stored as text."""
-        if user["demo"]:
-            raise AuthError("Accounts can't be added in the demo. Choose \"Try as a vendor\" on the sign-in page instead")
-        return {"uid": body.uid.strip().lower(), "temporary_password": accounts.create(body.uid, "vendor")}
+        return {"uid": body.uid.strip().lower(),
+                "temporary_password": accounts.create(body.uid, "vendor", space=user["space"])}
 
     # ---------- admin ----------
 
@@ -330,11 +385,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
 
     @app.post("/api/reset-demo")
     def reset_demo(user: dict = Depends(admin)):
-        for path in cases.reset_demo(user["uid"]):
-            try:
-                Path(path).unlink(missing_ok=True)
-            except OSError:  # open in a viewer; the application itself is already gone
-                log.warning("Couldn't delete an uploaded file")
+        remove(cases.reset_demo(user["uid"]))
         return {"ok": True}
 
     # ---------- the pages ----------

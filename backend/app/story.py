@@ -115,7 +115,7 @@ def tell(case: dict, run: dict | None, other_names: dict[int, str]) -> dict:
     if case["status"] == "approved":
         told["note"] = f"Approved by {case['decided_by']}. " + told["note"]
     elif case["status"] == "rejected" and case["decided_by"] == "agent":
-        told["note"] = "Rejected by the agent. You can reopen the case if this looks wrong."
+        told["note"] = "Rejected by Arka. You can reopen the case if this looks wrong."
     return told
 
 
@@ -255,6 +255,36 @@ def _plain(f, who, run, case):
         headline = f"We couldn't finish checking {who}"
     items = [p["text"] for p in problems_in(run)]
     return {"headline": headline, "note": "", "feature": {"kind": "list", "items": items}}
+
+
+# A first draft for "Ask", for the approver to change. The vendor reads it, so it never mentions a suspicion.
+ASK = {
+    "D3": "Please send your documents again, exactly as they were issued to you.",
+    "E1": "Please send a cancelled cheque or bank letter for an account in your business's name.",
+    "E2": "Please download your GST certificate again from the GST portal and send it to us, with a clear copy of your PAN card.",
+    "E3": "Please send something that shows you supply {supplies}, such as your updated registration.",
+    "E4": "Please send a new cancelled cheque or a bank letter for this account.",
+    "H8": "The GST registry shows your GSTIN as {state}. Please send us proof once it is active again.",
+    "H9": "Please send a bank letter that shows the name on this account.",
+    "H10": "Please send a bank letter that confirms this account is in your business's name.",
+    "H10.id": "Has your business already applied to us? If so, please tell us who sent that application.",
+    "H11": "Please send a document that shows your business is registered.",
+    "H12": "Please check your tax number and send a document that shows it.",
+    "B1": "Please send a recent document that shows your company's registration is active.",
+    "B2": "Please send your current Udyam certificate.",
+    "B3": "Please send a shop licence in your business's name.",
+    "B4": "Please send one more document that shows your business is registered.",
+}
+
+
+def suggested_ask(case: dict, run: dict | None) -> str:
+    f = lead_problem(case, run)
+    if not f or f["status"] == ERROR:
+        return ""
+    if f.get("ask"):
+        return f["ask"]
+    check = "H10.id" if f["check"] == "H10" and "already uses" in f["text"] else f["check"]
+    return ASK.get(check, "").format(supplies=lower_first(case["form"].get("supplies") or "this"), state=f.get("kind") or "not active")
 
 
 def shared_details(related: list[dict]) -> dict | None:

@@ -44,13 +44,12 @@
 /* ---------- profile ---------- */
 .profile{width:100%;height:56px;flex:none;padding:0;border:0;background:none;text-align:left;cursor:pointer;transition:background .15s} .profile:hover,.profile:has(+:popover-open){background:var(--well-2)}
 .face{display:grid;place-items:center;width:34px;height:34px;padding-bottom:1px;border-radius:50%;background:var(--page);border:1.5px solid var(--ink);font-weight:600}
-.profile .text{overflow:hidden;text-overflow:ellipsis} .profile .text>*{display:block;line-height:1.3}
+.profile .text{min-width:0;padding-right:12px;overflow:hidden} .profile .text>*{display:block;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
 #account{position:fixed;inset:auto;margin:0;width:228px;padding:6px;border:1px solid var(--well-2);border-radius:18px;background:var(--page);box-shadow:0 10px 30px rgb(23 23 23/.12);color:var(--ink);
   opacity:0;transform:scale(.96) translateY(6px);transition:opacity .16s ease,transform .2s var(--ease),display .2s allow-discrete,overlay .2s allow-discrete}
 #account:popover-open{opacity:1;transform:none} @starting-style{#account:popover-open{opacity:0;transform:scale(.96) translateY(6px)}}
 #account>*{display:flex;align-items:center;gap:12px;width:100%;height:46px;padding:0 14px 1px;border:0;border-radius:12px;background:none;text-decoration:none;font-weight:500;cursor:pointer;transition:background .15s}
 #account>*:hover,#account>*:focus-visible{background:var(--well);outline-offset:-3px} #account .leave{color:var(--clash)} #account .leave:hover,#account .leave:focus-visible{background:var(--clash-soft)}
-.visitor .profile{width:auto;height:48px;padding-right:14px} .visitor .profile .text small{display:none}
 
 .app>main{padding:44px 40px var(--s7) 48px;max-width:900px;width:100%}
 main>h1{margin-left:-2px;max-width:17em}
@@ -68,9 +67,12 @@ section{margin-top:var(--s7)} section>h2+*{margin-top:20px} section>p{max-width:
 .people.quiet{gap:0;margin-top:12px} .people.quiet a{background:none;padding:11px 0 12px} .people.quiet strong{font-size:16px;font-weight:500} .people.quiet a:hover strong{text-decoration:underline;text-underline-offset:4px}
 .people.quiet span:not(.spin){color:var(--ink-2)}
 .table{width:100%;margin-top:var(--s6);border-collapse:collapse}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:20px;margin-top:var(--s6)} .filters+.table{margin-top:var(--s5)}
+.mails{display:grid} .mails details{border-top:1px solid var(--well-2)} .mails summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s4);padding:12px 0 13px;cursor:pointer;list-style:none} .mails summary::-webkit-details-marker{display:none}
+.mails summary strong{font-weight:500} .mails summary:hover strong{text-decoration:underline;text-underline-offset:4px} .mails summary span{grid-row:2;color:var(--ink-2);font-size:15px} .mails time{font:var(--t-small);color:var(--ink-2)} .mails p{padding:0 0 16px;white-space:pre-line;overflow-wrap:anywhere}
 .table th{font:var(--t-small);color:var(--ink-2);text-align:left;padding:0 16px 10px 0}
 .table td{padding:13px 16px 14px 0;border-top:1px solid var(--well-2);vertical-align:top} .table td>*{display:block} .table td>a,.table .link{display:inline}
-.table td strong{font-weight:500} .right{text-align:right}
+.table .date,.table th{white-space:nowrap} .table td strong{font-weight:500} .right{text-align:right}
 
 /* what a vendor wrote to sway us, in their own words */
 .pushed{margin-top:var(--s5);padding:16px 20px 18px;border-radius:16px;background:var(--clash-soft)} .pushed strong{color:var(--clash)} .pushed p{margin-top:4px} .pushed time{font:var(--t-small);color:var(--ink-2);margin-left:6px;white-space:nowrap}
@@ -136,7 +138,10 @@ aside{padding:28px 28px 28px 0}
 .welcome .door{width:100%;margin:auto;padding:24px} .welcome .door h1{margin-top:0}
 .button.second{background:var(--well-2);color:var(--ink)} .button.second:hover{background:var(--line)}
 .notice{margin-top:var(--s5);padding:14px 16px 15px;border-radius:12px;background:var(--well);max-width:62ch}
-.visitor{max-width:760px;margin:0 auto;padding:28px 24px var(--s7)} .visitor header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:var(--s7)} .visitor header{align-items:center}
+.app>main.visitor{max-width:848px}
+button.item{width:100%;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.back{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:var(--s4)} .own-details{margin-top:var(--s6)} .own-details .plain,.small-box .panel .plain{justify-self:start;margin:0 4px 4px;background:var(--well-2)}
+.small-box{margin:auto;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:28px;border:0;border-radius:28px;background:var(--page);color:var(--ink)} .small-box::backdrop{background:rgb(23 23 23/.7)} .small-box p{margin-top:var(--s2);color:var(--ink-2)} .small-box .panel{margin-top:20px;gap:12px} .small-box .acts{margin-top:12px} .small-box .panel+.acts{margin-top:20px} .small-box .button{border-radius:12px} .small-box .acts .button{height:50px} .small-box .acts .plain{width:100%;justify-content:center;min-height:50px} .small-box>.link{display:block;margin:18px auto 0}
 .visitor form>section:first-child{margin-top:var(--s6)} .visitor form>.button{margin-top:var(--s7);border-radius:14px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .field{display:block;min-width:0} .field select{appearance:none;display:block;width:100%;height:51px;padding:0 40px 1px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;color:inherit;
@@ -162,12 +167,12 @@ main>form.panel,#made .panel{margin-top:var(--s6)} #made .panel{margin-top:var(-
   :root{--t-title:600 30px/1.15 var(--font)}
   .app,.app.with-aside{grid-template-columns:minmax(0,1fr)} .with-aside aside{grid-column:1;padding:0 20px 40px} .app>main{padding:28px 20px 40px}
   .side{grid-row:auto} .rail,[data-nav=rail] .rail{position:relative;width:100%;height:auto;padding:10px 12px;overflow:visible;transition:none}
-  [data-nav=rail] :is(.text,.count){opacity:1} .links{width:100%} .profile{position:absolute;top:8px;right:12px;width:48px;height:48px} .profile .text{display:none} .visitor .profile{position:static;width:48px;padding:0}
+  [data-nav=rail] :is(.text,.count){opacity:1} .links{width:100%} .profile{position:absolute;top:8px;right:12px;width:48px;height:48px} .profile .text{display:none}
   .rail>.menu{display:grid;grid-template-rows:0fr;margin:0;padding:0;overflow:visible;visibility:hidden;transition:grid-template-rows .3s var(--ease),visibility 0s .3s} [data-menu=open] .rail>.menu{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .3s var(--ease),visibility 0s}
   .top .fold,[data-nav=rail] .top .fold{left:auto;right:52px;opacity:1;background:none} [data-nav=rail] .top .rest{opacity:1} .top .brand{margin-left:8px}
   .welcome{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr} .poster{gap:10px;padding:24px} .poster .logo{height:40px} .poster p{font-size:16px} .welcome .door{margin:0 auto;padding:28px 24px}
   .links{overflow:hidden;min-height:0} [data-nav=rail] .queue{grid-template-rows:1fr;opacity:1;visibility:inherit;transition:none} [data-nav=rail] .item:before{width:100%}
   .people a{grid-template-columns:1fr auto} .people a>:nth-child(2){grid-row:2;grid-column:1/-1} .fine li,.fine.two li{grid-template-columns:20px 1fr} .fine li span:last-child{grid-column:2}
-  .grid{grid-template-columns:1fr} .asks li{grid-template-columns:1fr;gap:var(--s3)} .name{gap:8px} .tray{--o:11px;--g:3px;gap:2px} .line{font-size:22px} section{margin-top:48px}
-  .table{display:block;overflow-x:auto} .drop{flex-direction:column;gap:2px} .drop em{text-align:left} .visitor header{margin-bottom:40px}
+  .grid,.filters{grid-template-columns:1fr} .asks li{grid-template-columns:1fr;gap:var(--s3)} .name{gap:8px} .tray{--o:11px;--g:3px;gap:2px} .line{font-size:22px} section{margin-top:48px}
+  .table{display:block;overflow-x:auto} .drop{flex-direction:column;gap:2px} .drop em{text-align:left}
 }

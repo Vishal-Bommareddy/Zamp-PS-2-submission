@@ -775,6 +775,49 @@ def test_a_vendors_own_earlier_try_is_not_another_vendor(bench):
     assert known(bench, second)["label"] == "New to us"
 
 
+def test_every_kind_of_review_suggests_what_to_ask(bench):
+    wanted = {"V4": "Please send something that shows you supply ", "V8": "Please send a bank letter that confirms",
+              "V9": "The GST registry shows your GSTIN as suspended."}
+    bench.submit(VENDORS["V1"])  # V8 shares its bank account
+    for key, start in wanted.items():
+        _, case_id, status = bench.submit(VENDORS[key])
+        said = bench.view(case_id)["suggested"]
+        assert status == "review" and said.startswith(start)
+        assert not any(w in said.lower() for w in ("another vendor", "fraud", "doesn't match", "suspicious"))
+
+
+def test_older_unsent_emails_get_the_name_and_sent_ones_do_not(bench):
+    _, case_id, _ = bench.submit(VENDORS["V9"])
+    _, other, _ = bench.submit(VENDORS["V4"])
+    with bench.db.open() as db:
+        db.execute("UPDATE emails SET body = 'The agent stopped here.'")
+        db.execute("UPDATE emails SET status = 'sent' WHERE case_id = ?", [other])
+    type(bench.db)(bench.db.path)
+    assert bench.view(case_id)["emails"][0]["body"] == "Arka stopped here."
+    assert bench.view(other)["emails"][0]["body"] == "The agent stopped here."
+
+
+def test_the_approver_reads_arka_and_never_agent(bench):
+    for key in ("V1", "V4", "V7", "V9"):
+        _, case_id, _ = bench.submit(VENDORS[key])
+        case = bench.view(case_id)
+        words = [case["story"]["headline"], case["story"]["note"], *(a["detail"] for a in case["answers"]),
+                 *(m["text"] for m in case["messages"]), *(e["subject"] + e["body"] for e in case["emails"])]
+        assert case["emails"] and case["email_on"] is False
+        assert not any("agent" in w.lower() for w in words)
+
+
+def test_the_vendor_page_knows_how_long_a_check_has_taken(bench):
+    user, case_id, _ = bench.submit(VENDORS["V5"])
+    assert bench.cases.vendor_view(user)["busy_for"] == 0
+    with bench.db.open() as db:
+        db.execute("UPDATE cases SET status = 'checking', created_at = ? WHERE id = ?", [stamp(now() - timedelta(minutes=9)), case_id])
+    assert 535 < bench.cases.vendor_view(user)["busy_for"] < 545
+    with bench.db.open() as db:  # a reply starts the wait again
+        db.execute("INSERT INTO messages (case_id, sender, text, created_at) VALUES (?, 'vendor', 'x', ?)", [case_id, stamp(now() - timedelta(seconds=40))])
+    assert 38 < bench.cases.vendor_view(user)["busy_for"] < 45
+
+
 def test_an_old_rejection_cannot_be_reopened_beside_a_new_application(bench):
     user, first, _ = bench.submit(VENDORS["V7"])
     assert bench.view(first)["actions"] == ["reopen"]

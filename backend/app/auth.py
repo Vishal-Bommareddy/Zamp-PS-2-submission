@@ -1,18 +1,21 @@
 """User IDs, passwords and sessions. Google sign-in would replace only this file."""
 import hashlib
 import hmac
+import os
 import re
 import secrets
+import unicodedata
 from datetime import datetime, timedelta
 
+from .copies import Copies
 from .db import Database, as_dict, insert, now, stamp, update
 from .settings import Settings
 
 ROLES = ("vendor", "approver", "admin")
 UID = re.compile(r"[a-z0-9._-]{3,40}")
 MIN_PASSWORD = 10
-# Demo accounts have a random password nobody ever sees, so the only way in is the button.
-DEMO_APPROVER, GUEST, GUEST_DAYS = "demo.approver", "guest-", 14
+# A visitor's vendor starts as guest-ab12cd and takes its business name on applying.
+GUEST, TICKET_DAYS = "guest-", 60
 HASH_COST = dict(n=2**14, r=8, p=5, maxmem=64 * 1024 * 1024)  # slow on purpose
 
 
@@ -39,9 +42,10 @@ _NOBODY = hash_password(secrets.token_hex(16))
 
 class Accounts:
     def __init__(self, db: Database, settings: Settings):
-        self.db, self.settings = db, settings
+        self.db, self.settings, self.copies = db, settings, Copies(db, settings)
 
-    def create(self, uid: str, role: str, password: str | None = None, simple_ok: bool = False) -> str:
+    def create(self, uid: str, role: str, password: str | None = None, simple_ok: bool = False,
+               space: str = "") -> str:
         """Returns the password. A generated one must be changed at first sign-in."""
         uid = uid.strip().lower()
         if not UID.fullmatch(uid):
@@ -54,10 +58,13 @@ class Accounts:
             self._check_strength(uid, password)
         hashed = hash_password(password)
         with self.db.open() as db:
-            if db.execute("SELECT 1 FROM users WHERE uid = ?", [uid]).fetchone():
+            if db.execute("SELECT 1 FROM users WHERE uid = ?", [uid]).fetchone() or space and uid in reserved():
                 raise AuthError("That user ID is taken")
+            if space and db.execute("SELECT COUNT(*) FROM users WHERE space = ? AND demo = 0",
+                                    [space]).fetchone()[0] >= self.settings.demo_invites_each:
+                raise AuthError(f"You can add {self.settings.demo_invites_each} vendors to your copy")
             insert(db, "users", uid=uid, role=role, password=hashed,
-                   must_change=int(generated), created_at=stamp())
+                   must_change=int(generated), created_at=stamp(), space=space)
         return password
 
     def exists(self, uid: str) -> bool:
@@ -96,35 +103,98 @@ class Accounts:
                    [_digest(token), user_id, stamp(now() + lasts)])
         return token
 
-    def try_demo(self, role: str, ticket: str | None = None) -> tuple[str, dict, str | None]:
-        """One click, no password. Returns the session, the user and a vendor's ticket.
+    def try_demo(self, role: str, ticket: str | None = None, back: str = "") -> tuple[str, dict, str]:
+        """One click, no password. Returns the session, the user and the ticket their browser keeps.
 
-        Every visitor gets a vendor account of their own. The ticket lets the same browser come back to
-        it, so someone can apply, look at it as the approver, and return to answer.
+        The first click makes a private copy of Arka. Later ones from the same browser return to it: always
+        to the same approver, and to a new vendor unless they go `back` to one that has applied.
         """
         if not self.settings.demo or role not in ("vendor", "approver"):
             raise AuthError("The demo isn't open")
         lasts = timedelta(hours=self.settings.session_hours)
-        guest = self.who(ticket) if role == "vendor" else None
-        if guest and guest["uid"].startswith(GUEST):
-            with self.db.open() as db:
-                return self._start(db, guest["id"], lasts), guest, ticket
-        uid = DEMO_APPROVER if role == "approver" else GUEST + secrets.token_hex(3)
-        hashed = hash_password(secrets.token_urlsafe(32))
         with self.db.open() as db:
-            find = lambda: as_dict(db.execute("SELECT * FROM users WHERE uid = ?", [uid]).fetchone())
-            if role == "vendor":
-                today = db.execute("SELECT COUNT(*) FROM users WHERE uid LIKE ? AND created_at > ?",
-                                   [GUEST + "%", stamp(now() - timedelta(days=1))]).fetchone()[0]
-                if today >= self.settings.demo_vendors_a_day:
+            space = self.copies.find(db, ticket)
+            mine = "SELECT * FROM users WHERE space = ? AND demo = 1 AND role = ?"
+            if back:
+                user = db.execute(mine + " AND uid = ?", [space["id"], role, back]).fetchone() if space else None
+                if not user:
+                    raise AuthError("That vendor is no longer here")
+            elif not space:
+                user = None
+                today = db.execute("SELECT COUNT(*) FROM spaces WHERE created_at > ?",
+                                   [stamp(now() - timedelta(days=1))]).fetchone()[0]
+                if today >= self.settings.demo_visitors_a_day:
                     raise AuthError("The demo has had too many visitors today. Please try again tomorrow")
-            if not find():
-                insert(db, "users", uid=uid, role=role, password=hashed, must_change=0, created_at=stamp())
-            user = find()
-            if user["role"] != role:
-                raise AuthError("The demo isn't open")
-            new_ticket = self._start(db, user["id"], timedelta(days=GUEST_DAYS)) if role == "vendor" else None
-            return self._start(db, user["id"], lasts), _public(user), new_ticket
+            else:
+                user = db.execute(mine + (" AND id NOT IN (SELECT vendor_id FROM cases)" if role == "vendor" else ""),
+                                  [space["id"], role]).fetchone()
+                made = db.execute(mine.replace("*", "COUNT(*)"), [space["id"], role]).fetchone()[0]
+                if not user and made >= self.settings.demo_vendors_each:
+                    raise AuthError("You've made as many vendors as the demo allows. Go back to one, or delete one first")
+            if user:
+                self.copies.used(db, space["id"])
+                return self._start(db, user["id"], lasts), _public(as_dict(user)), space["ticket"]
+        password = easy_password()
+        hashed = hash_password(password)  # slow on purpose, so not while others wait for the database
+        uid = ("approver." if role == "approver" else GUEST) + secrets.token_hex(3)
+        with self.db.open() as db:
+            space = self.copies.find(db, ticket) or self.copies.new(db)
+            user_id = insert(db, "users", uid=uid, role=role, password=hashed, must_change=0, created_at=stamp(),
+                             demo=1, space=space["id"], shown_password=password)
+            user = as_dict(db.execute("SELECT * FROM users WHERE id = ?", [user_id]).fetchone())
+            return self._start(db, user_id, lasts), _public(user), space["ticket"]
+
+    def can_go_back(self, ticket: str | None) -> list[str]:
+        """The vendors this browser applied as, newest first."""
+        with self.db.open() as db:
+            space = self.copies.find(db, ticket)
+            return [r["uid"] for r in db.execute(
+                "SELECT uid FROM users WHERE space = ? AND demo = 1 AND role = 'vendor' "
+                "AND id IN (SELECT vendor_id FROM cases) ORDER BY id DESC LIMIT 3", [space["id"]])] if space else []
+
+    def ticket_of(self, user: dict) -> str | None:
+        """So signing in with a kept password also brings the rest of that copy to this browser."""
+        if not user["demo"]:
+            return None  # someone invited as a vendor must not become the approver
+        with self.db.open() as db:
+            row = db.execute("SELECT ticket FROM spaces WHERE id = ?", [user["space"]]).fetchone()
+        return row["ticket"] if row else None
+
+    @staticmethod
+    def only_visitor(user: dict, role: str = ""):
+        if not user["demo"] or role and user["role"] != role:
+            raise AuthError("This is only for people trying Arka")
+
+    def name_guest(self, user: dict, business: str, case_id: int):
+        """guest-ab12cd becomes sunrise.traders, or sunrise.traders.2 if that is taken."""
+        if not (user["demo"] and user["uid"].startswith(GUEST)):
+            return
+        plain = unicodedata.normalize("NFKD", business).encode("ascii", "ignore").decode().lower()
+        name = re.sub(r"[^a-z0-9]+", ".", plain).strip(".")
+        if len(name) > 30:  # stop at a full word when there is one
+            name = name[:31].rsplit(".", 1)[0][:30]
+        if len(name) < 3:
+            name = "vendor." + user["uid"].removeprefix(GUEST)
+        with self.db.open() as db:
+            uid, n = name, 1
+            while uid in reserved() or db.execute("SELECT 1 FROM users WHERE uid = ?", [uid]).fetchone():
+                n += 1
+                uid = f"{name}.{n}"
+            update(db, "users", user["id"], uid=uid)
+            db.execute("UPDATE events SET actor = ? WHERE case_id = ? AND actor = ?", [uid, case_id, user["uid"]])
+
+    def sign_in_details(self, user: dict) -> dict:
+        self.only_visitor(user)
+        with self.db.open() as db:
+            shown = db.execute("SELECT shown_password FROM users WHERE id = ?", [user["id"]]).fetchone()[0]
+            space = db.execute("SELECT kept FROM spaces WHERE id = ?", [user["space"]]).fetchone()
+        return {"uid": user["uid"], "password": shown, "named": not user["uid"].startswith(GUEST),
+                "kept": bool(space and space["kept"])}
+
+    def delete_guest(self, user: dict):
+        self.only_visitor(user, "vendor")
+        with self.db.open() as db:
+            db.execute("DELETE FROM users WHERE id = ?", [user["id"]])  # and its sessions
 
     def who(self, token: str | None) -> dict | None:
         if not token:
@@ -133,6 +203,8 @@ class Accounts:
             row = db.execute("SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id "
                              "WHERE sessions.token = ? AND sessions.expires_at > ?",
                              [_digest(token), stamp()]).fetchone()
+            if row:
+                self.copies.used(db, row["space"])
         return _public(as_dict(row)) if row else None
 
     def sign_out(self, token: str | None):
@@ -142,7 +214,7 @@ class Accounts:
 
     def change_password(self, user: dict, old: str, new: str):
         if user["demo"]:
-            raise AuthError("Demo accounts have no password to change")
+            raise AuthError("A demo account keeps the password it was given")
         with self.db.open() as db:
             stored = db.execute("SELECT password FROM users WHERE id = ?", [user["id"]]).fetchone()["password"]
         if not check_password(old, stored):
@@ -159,7 +231,7 @@ class Accounts:
 
     def reset_password(self, uid: str) -> str:
         with self.db.open() as db:
-            row = db.execute("SELECT id FROM users WHERE uid = ?", [uid.strip().lower()]).fetchone()
+            row = db.execute("SELECT id FROM users WHERE uid = ? AND space = ''", [uid.strip().lower()]).fetchone()
         if not row:
             raise AuthError("No such user")
         password = secrets.token_urlsafe(12)
@@ -168,7 +240,7 @@ class Accounts:
 
     def all(self) -> list[dict]:
         with self.db.open() as db:
-            return [_public(as_dict(r)) for r in db.execute("SELECT * FROM users ORDER BY role, uid")]
+            return [_public(as_dict(r)) for r in db.execute("SELECT * FROM users WHERE space = '' ORDER BY role, uid")]
 
     def _set(self, user_id: int, password: str, must_change: int):
         hashed = hash_password(password)
@@ -184,10 +256,22 @@ class Accounts:
             raise AuthError("The password can't be the user ID")
 
 
+def reserved() -> set[str]:
+    """User IDs a visitor can't take, even before the real account exists."""
+    return {*ROLES, "reviewer", "demo", "guest", "arka", "support",
+            *(os.getenv(f"{r.upper()}_UID", "").strip().lower() for r in ROLES)}
+
+
+def easy_password() -> str:
+    """Random, but easy to read and type: no letters or numbers that look alike."""
+    pick = lambda: "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4))
+    return f"{pick()}-{pick()}-{pick()}"
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
 def _public(user: dict) -> dict:
-    demo = user["uid"] == DEMO_APPROVER or user["uid"].startswith(GUEST)
-    return {k: user[k] for k in ("id", "uid", "role", "must_change", "created_at")} | {"demo": demo}
+    return {k: user[k] for k in ("id", "uid", "role", "must_change", "created_at", "space")} | {
+        "demo": bool(user["demo"]), "private": bool(user["space"])}

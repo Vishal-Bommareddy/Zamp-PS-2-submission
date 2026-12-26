@@ -34,7 +34,7 @@ export async function api(path, body, method) {
   } catch { throw new ApiError("We can't reach the server. Check your connection and try again."); }
   const data = await answer.json().catch(() => null);
   if (answer.ok) return data;
-  if (answer.status === 401 && path !== "me") go("/sign-in");
+  if (answer.status === 401 && path !== "me") signInFirst();
   const detail = data?.detail;
   throw new ApiError(typeof detail === "string" ? detail : "Something in the form isn't right. Please check it.", answer.status);
 }
@@ -48,6 +48,11 @@ export function go(path, replace = false) {
   history[replace ? "replaceState" : "pushState"]({}, "", path);
   show();
 }
+
+// Someone who opens a link to a case but isn't signed in still ends up at that case.
+let wanted = "/";
+export function signInFirst() { if (location.pathname !== "/sign-in") wanted = location.pathname; go("/sign-in", true); }
+export function arrive() { const to = wanted; wanted = "/"; go(to); }
 
 let visit = 0;
 export async function show() {
@@ -135,7 +140,7 @@ export function when(stamp) {
   const time = date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
   if (days === 0) return time;
   if (days === 1) return `Yesterday, ${time}`;
-  return date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return `${date.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}, ${time}`;
 }
 export const lowerFirst = t => /^.[A-Z]/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);  // keeps "LED lights"
 export const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
