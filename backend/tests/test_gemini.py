@@ -1,8 +1,8 @@
 """The connection code, with a stand-in for Google. This does NOT test Gemini's answers."""
 import json
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from threading import Thread
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -95,6 +95,60 @@ def test_a_dropped_connection_is_tried_again_quickly():
     ai, google, waits = connect(APIConnectionError(), {"instructions": False})
     assert ai.has_instructions(["x"]) is False
     assert waits == [2]
+
+
+class APITimeoutError(Exception):
+    pass
+
+
+def test_a_model_that_never_answers_is_replaced_by_the_backup():
+    ai, google, waits = connect(APITimeoutError(), {"instructions": False})
+    assert ai.has_instructions(["x"]) is False
+    assert [c["model"] for c in google.calls] == ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+    assert waits == [0] and all(c["timeout"] <= 20 for c in google.calls)
+
+
+def test_a_slow_second_look_falls_back_to_the_usual_model():
+    ai, google, waits = connect(APITimeoutError(), {"documents": [PAN]}, {"documents": [PAN]})
+    for _ in range(2):  # and the next file doesn't wait for the slow one again
+        assert ai.read_documents(str(OUT / "V1/pan_card.jpg"), "a.jpg", [], careful=True)
+    lite = "gemini-3.5-flash-lite"
+    assert [c["model"] for c in google.calls] == ["gemini-helium", lite, lite]
+    assert google.calls[0]["timeout"] <= 20 and waits == []
+
+
+def test_two_silent_models_are_enough():
+    ai, google, _ = connect(APITimeoutError(), APITimeoutError(), {"instructions": False})
+    with pytest.raises(AIUnavailable):
+        ai.has_instructions(["x"])
+    assert len(google.calls) == 2
+
+
+def test_the_real_library_gives_up_on_a_silent_server(monkeypatch):
+    """Google accepts the request and never replies: the limit must hold, with no hidden tries."""
+    monkeypatch.setattr("app.gemini.PATIENCE", 1)
+    hits, done = [], Event()
+
+    class Silent(BaseHTTPRequestHandler):
+        def do_POST(self):
+            hits.append(self.path)
+            done.wait(20)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Silent)
+    server.daemon_threads = True
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        ai = GeminiAI("key", client=google_client("key", f"http://127.0.0.1:{server.server_port}"))
+        start = time.monotonic()
+        with pytest.raises(AIUnavailable):
+            ai.has_instructions(["x"])
+        assert time.monotonic() - start < 6 and len(hits) == 2
+    finally:
+        done.set()
+        server.shutdown()
 
 
 @pytest.mark.parametrize("errors, calls", [([Refused(429)] * 4, 4), ([Refused(403)], 1), ([TimeoutError()], 1)])

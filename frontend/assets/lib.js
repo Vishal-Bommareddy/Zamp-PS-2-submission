@@ -20,10 +20,15 @@ export const logo = html`<svg class="logo" viewBox="0 0 88 31" role="img" aria-l
 export const setTitle = name => { document.title = name ? `${name} · Arka` : "Arka"; };
 
 // ---------- talking to the server ----------
-export class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
+// `lost` means the answer never came from Arka itself: the connection dropped, or something on the way replied instead.
+export class ApiError extends Error { constructor(message, status, lost = false) { super(message); this.status = status; this.lost = lost; } }
 
-export async function api(path, body, method) {
-  const form = body instanceof FormData;
+export async function api(path, body, method, again = true) {
+  const form = body instanceof FormData, reading = body === undefined && !method;
+  const lost = async text => {
+    if (reading && again) { await pause(800); return api(path, body, method, false); }  // asking twice changes nothing
+    throw new ApiError(text, 0, true);
+  };
   let answer;
   try {
     answer = await fetch("/api/" + path, {
@@ -31,12 +36,27 @@ export async function api(path, body, method) {
       headers: body === undefined || form ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     });
-  } catch { throw new ApiError("We can't reach the server. Check your connection and try again."); }
+  } catch { return lost("We can't reach Arka. Check your connection and try again."); }
   const data = await answer.json().catch(() => null);
   if (answer.ok) return data;
   if (answer.status === 401 && path !== "me") signInFirst();
-  const detail = data?.detail;
+  if (data === null) return lost("We couldn't reach Arka just now. Please try again.");
+  const detail = data.detail;
   throw new ApiError(typeof detail === "string" ? detail : "Something in the form isn't right. Please check it.", answer.status);
+}
+
+// Something with files takes longest, so it's the likeliest to be cut off. Try once more by itself, but first
+// look whether it did arrive, so nothing is ever sent twice.
+export async function deliver(path, data, arrived) {
+  for (let first = true; ; first = false) {
+    try { return await api(path, data); }
+    catch (error) {
+      if (!error.lost) throw error;
+      await pause(1500);
+      if (await arrived().catch(() => false)) return true;
+      if (!first) throw new ApiError("We couldn't send it. Nothing was lost, please press Send again.");
+    }
+  }
 }
 
 // ---------- moving between screens ----------

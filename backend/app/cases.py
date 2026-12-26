@@ -228,19 +228,39 @@ class Cases:
             can_insist = self._can_insist(db, case)
             files = db.execute("SELECT slot, filename, created_at FROM uploads WHERE case_id = ? ORDER BY id",
                                [case_id]).fetchall()
+            steps = self._steps(db, case) if case["status"] in BUSY else []
         return {
             "id": case_id, "status": WHAT_VENDOR_SEES[case["status"]], "form": case["form"],
             "to_do": case["asks"] if case["status"] == WAITING else [],
             "can_insist": can_insist,
             "can_reply": case["status"] in (WAITING, UNDER_REVIEW),
             "can_edit": case["status"] == WAITING,
-            "busy": case["status"] in BUSY, "busy_for": self._busy_for(case, messages), "finished": case["status"] in (APPROVED, REJECTED, CLOSED),
+            "busy": case["status"] in BUSY, "busy_for": self._busy_for(case, messages), "steps": steps, "finished": case["status"] in (APPROVED, REJECTED, CLOSED),
             "can_apply_again": case["status"] in (REJECTED, CLOSED),
             "custom": [{k: c[k] for k in ("id", "label", "rule", "required")} for c in case["setup"]["custom"]],
             "business_proof": case["setup"]["business_proof"],
             "messages": [dict(m) | {"sender": "you" if m["sender"] == "vendor" else "us"} for m in messages],
             "files": [dict(f) for f in files],
         }
+
+    def _steps(self, db, case) -> list[dict]:
+        """How far the check has come, for the vendor. It says that a step is finished, never how it went."""
+        run = db.execute("SELECT id FROM runs WHERE case_id = ? AND finished_at IS NULL ORDER BY id DESC LIMIT 1",
+                         [case["id"]]).fetchone()
+        seen = {as_dict(e)["data"].get("check") for e in db.execute(
+            "SELECT data FROM events WHERE case_id = ? AND run_id = ? AND kind = 'finding'",
+            [case["id"], run["id"]])} if run else set()
+        uploads = self._uploads(db, case["id"])
+        read, total = sum(u["docs"] is not None for u in uploads), len(uploads)
+        first = "Reading what you sent" if case["pending_reply"] else "Reading your documents"
+        if case["form"].get("country") not in ("", None, "India"):  # its registry and bank can't be looked up
+            names, at = [first, "Checking your details", "Finishing up"], 0 if not seen else 1 if "CHECKS" not in seen else 2
+        else:
+            names = [first, "Checking your business registration", "Confirming your bank account", "Finishing up"]
+            at = 0 if not seen else 1 if "B4" not in seen else 2 if "E1" not in seen else 3
+        return [{"label": n, "state": "done" if i < at else "now" if i == at else "later",
+                 "count": f"{read} of {total} read" if i == at == 0 and total > 1 and not case["pending_reply"] else ""}
+                for i, n in enumerate(names)]
 
     @staticmethod
     def _busy_for(case, messages) -> int:

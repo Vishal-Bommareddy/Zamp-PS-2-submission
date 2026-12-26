@@ -77,4 +77,7 @@ export function wireSidebar() {
   label(frame); wireProfile();
 }
 small.addEventListener("change", () => { const frame = $(".app"); if (frame) { frame.dataset.menu = ""; label(frame); } });
+// The outline that shows where you are is for people using the keyboard, not after a click.
+addEventListener("pointerdown", () => { document.documentElement.dataset.mouse = ""; }, true);
+addEventListener("keydown", e => { if (["Tab", "ArrowDown", "ArrowUp"].includes(e.key)) delete document.documentElement.dataset.mouse; }, true);
 addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b" && $(".app")) { e.preventDefault(); fold(); } });

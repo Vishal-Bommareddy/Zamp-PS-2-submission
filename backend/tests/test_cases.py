@@ -818,6 +818,37 @@ def test_the_vendor_page_knows_how_long_a_check_has_taken(bench):
     assert 38 < bench.cases.vendor_view(user)["busy_for"] < 45
 
 
+def test_the_vendor_sees_steps_but_never_how_they_went(bench, monkeypatch):
+    """A clean vendor, one with a stranger's account and one with a stolen account must look the same while waiting."""
+    seen, real = {}, bench.cases._show
+    def watch(case_id, run_id, finding):
+        real(case_id, run_id, finding)
+        with bench.db.open() as db:
+            steps = bench.cases._steps(db, bench.cases._case(db, case_id))
+        seen.setdefault(case_id, []).append((finding.check, [(s["label"], s["state"]) for s in steps]))
+    monkeypatch.setattr(bench.cases, "_show", watch)
+    ran = []
+    for key in ("V1", "V3", "V8", "V7"):
+        user, case_id, _ = bench.submit(VENDORS[key])
+        ran.append(seen[case_id])
+        assert bench.cases.vendor_view(user)["steps"] == []
+    stages = [list(dict.fromkeys(str(s) for _, s in one)) for one in ran]
+    assert all(s == stages[0] for s in stages) and len(stages[0]) == 3
+    words = " ".join(stages[0]).lower()
+    assert not any(w in words for w in ("fail", "wrong", "match", "suspic", "duplicate", "clash", "review"))
+
+
+def test_the_first_step_counts_the_documents(bench):
+    user, case_id, _ = bench.submit(VENDORS["V1"])
+    with bench.db.open() as db:
+        db.execute("UPDATE cases SET status = 'checking' WHERE id = ?", [case_id])
+        db.execute("UPDATE uploads SET docs = NULL WHERE id = (SELECT MAX(id) FROM uploads WHERE case_id = ?)", [case_id])
+        db.execute("INSERT INTO runs (case_id, started_at) VALUES (?, ?)", [case_id, stamp()])
+    steps = bench.cases.vendor_view(user)["steps"]
+    assert steps[0] == {"label": "Reading your documents", "state": "now", "count": "2 of 3 read"}
+    assert [s["state"] for s in steps[1:]] == ["later"] * 3 and not any(s["count"] for s in steps[1:])
+
+
 def test_an_old_rejection_cannot_be_reopened_beside_a_new_application(bench):
     user, first, _ = bench.submit(VENDORS["V7"])
     assert bench.view(first)["actions"] == ["reopen"]

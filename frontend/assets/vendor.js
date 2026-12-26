@@ -1,5 +1,5 @@
 // What a vendor sees: one form, then one page that says where things stand.
-import { $, $$, api, app, count, every, field, go, html, icon, logo, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
+import { $, $$, api, app, count, deliver, every, field, go, html, icon, logo, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
 import { leaving } from "./guest.js";
 import { me, setMe } from "./main.js";
 import { bubbles } from "./staff.js";
@@ -46,13 +46,13 @@ function watch(form) {
   form.addEventListener("focusout", e => { const text = badFormat(e.target.name, e.target.value?.trim()); if (text) problem(e.target.name, text, form); });
 }
 
-export function page(content, current = "home") {
-  app.innerHTML = html`<div class="app" data-nav="${saved()}"><nav class="side" aria-label="Menu"><div class="rail">
+export function page(content, current = "home", side = "") {
+  app.innerHTML = html`<div class="app ${side ? "with-aside" : ""}" data-nav="${saved()}"><nav class="side" aria-label="Menu"><div class="rail">
       <div class="top"><a class="brand" href="/" data-link>${logo}</a>${toggleButton()}</div>
       <div class="menu"><div class="links">${item("/", "description", "Your application", { current: current === "home" })}
         ${me.demo ? html`${item("/account", "key", "Sign-in details", { current: current === "account" })}
           ${me.uid.startsWith("guest-") ? "" : html`<button type="button" class="item" data-new title="Start as a new vendor"><span class="slot">${icon("add")}</span><span class="text">Start as a new vendor</span></button>`}` : ""}</div></div>${profile()}</div></nav>
-    <main class="visitor">${content}</main></div>`;
+    <main class="visitor">${content}</main>${side ? html`<aside>${side}</aside>` : ""}</div>`;
   wireSidebar();
   const fresh = $("[data-new]"); if (fresh) fresh.onclick = () => leaving("new");
 }
@@ -75,13 +75,14 @@ let draft = {};  // what was typed, so a look at another page doesn't lose it. F
 const proofBlock = (p, must) => html`<div class="proof" data-proof="${p}">${PROOF[p].name ? field(PROOF[p].name, PROOF[p].label, { hint: PROOF[p].hint }) : ""}
   ${PROOF[p].file ? upload(...PROOF[p].file) : ""}${must ? "" : html`<button type="button" class="link" data-drop="${p}">Remove</button>`}</div>`;
 
-function apply(setup, last = {}) {
+function apply(setup, last = {}, before = 0) {  // `before`: their earlier application, if there was one
   const { accept, must } = setup.business_proof, extra = accept.filter(p => !must.includes(p));
   const least = Math.max(setup.business_proof.at_least, must.length);
   const without = must.length === 1 ? `I don't have ${PROOF[must[0]].without}` : must.length ? "I don't have all of these" : "I don't have any of these";
   page(html`<h1>Apply to become a vendor</h1>
     ${me.private ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files.</p>` : ""}
     <form novalidate>
+      <div class="india early">${tick("together", "All my documents are in one PDF")}<p class="explain" id="together-note">Fill in your details below, then add your PDF at the end.</p></div>
       <section><h2>Your business</h2><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
         ${field("business_type_other", "Which type", { hint: "For example, a trust or society" })}
         ${field("supplies", "What you'll supply to us", { hint: "For example, shop signboards" })}${field("email", "Contact email", { type: "email", extra: "email", hint: "name@company.com" })}
@@ -92,12 +93,12 @@ function apply(setup, last = {}) {
         <div id="proofs">${must.map(p => proofBlock(p, true))}</div>
         <div id="adders"><div class="adders">${extra.map(p => html`<button type="button" class="plain" data-add="${p}">${icon("add")}${PROOF[p].label}</button>`)}</div></div>
         <div data-field="proof"></div>
-        ${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason", { hint: accept.includes("gstin") ? "For example, below the turnover limit" : "A short explanation" })}</div></section>
+        ${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason")}</div></section>
       <section class="india"><h2>Tax</h2><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div>${upload("pan_card", "PAN card")}</section>
       <section class="india"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.</p>
         <div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div>${upload("bank_proof", "Cancelled cheque or bank letter")}</section>
-      <section class="india">${tick("together", "All my documents are in one PDF")}<div id="one">${upload("combined", "Your PDF", ".pdf")}</div></section>
       ${setup.custom.length ? html`<section class="india"><h2>Also needed</h2>${setup.custom.map(c => html`${upload(`custom:${c.id}`, c.label + (c.required ? "" : " (optional)"))}<p class="small rule">${c.rule}</p>`)}</section>` : ""}
+      <section id="one"><h2>Your documents</h2>${upload("combined", "One PDF with all your documents", ".pdf")}</section>
       <button class="button">Send application</button></form>`);
 
   const form = $("form");
@@ -122,7 +123,7 @@ function apply(setup, last = {}) {
     if (must.length === 1) $(`[data-proof="${must[0]}"]`, form).hidden = none;
     if ($("#others")) $("#others").hidden = !none || !extra.length;
     $("#why").hidden = !none;
-    $("#one").hidden = !together;
+    $("#one").hidden = abroad || !together; $("#together-note").hidden = !together;
     $$("[data-slot]", form).forEach(box => { if (!/^(combined|abroad|custom:)/.test(box.dataset.slot)) box.hidden = together; });
   };
   form.addEventListener("change", e => { arrange(); if (e.target.name === "none") problem("proof", "", form); });
@@ -157,7 +158,7 @@ function apply(setup, last = {}) {
     if (stopAtProblem(form)) return;
     const data = { country: "India", ...read(form) };
     if (form.abroad.checked && form.country_pick.value !== "other") data.country = form.country_pick.value;
-    if (await press($(".button", form), "Sending", "Sent", () => api("vendor/case", pack({ form: JSON.stringify(data) }, form)))) { if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
+    if (await press($(".button", form), "Sending", "Sent", () => deliver("vendor/case", pack({ form: JSON.stringify(data) }, form), async () => ((await api("vendor/case"))?.id || 0) !== before))) { if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
   };
 }
 
@@ -210,6 +211,30 @@ const FIX = [
 ];
 const PAPERS = [["bank_proof", "Cancelled cheque or bank letter", /cheque|bank letter/], ["pan_card", "PAN card", /pan card/], ["gst_certificate", "GST certificate", /gst certificate/], ["shop_licence", "Shop licence", /shop licence/]];
 
+// Make the document or detail in a request easy to spot. Only the first mention, or nothing would stand out.
+const THINGS = ["cancelled cheque or bank letter", "account number and IFSC", "PAN and GSTIN", "company or LLP number", "name your business goes by", "GST certificate", "cancelled cheque", "account details", "account number", "Udyam number", "business type", "shop licence", "bank letter", "tax number", "PAN card", "GSTIN", "IFSC", "email", "state", "PAN"];
+function named(text, custom) {
+  const safe = [...custom.map(c => c.label), ...THINGS].map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const found = text.match(new RegExp(`(?<![A-Za-z])(?:${safe.join("|")})(?![A-Za-z])`, "i"));
+  return found ? html`${text.slice(0, found.index)}<strong>${found[0]}</strong>${text.slice(found.index + found[0].length)}` : text;
+}
+
+// Only that a step is finished, never how it went.
+function drawSteps(steps, at) {
+  $(".steps").innerHTML = html`${steps.map((s, i) => html`<li class="${i < at ? "done" : i === at ? "now" : ""}">${i < at ? icon("check") : i === at ? html`<span class="spin"></span>` : html`<span class="later"></span>`}<span>${s.label}${i === at && s.count ? html` <small>${s.count}</small>` : ""}</span></li>`)}`;
+}
+
+// The right side: what they gave us, and which file we couldn't use.
+function sent(c, foreign) {
+  const label = slot => slot === "combined" ? foreign ? "Your document" : "All documents" : PAPERS.find(p => p[0] === slot)?.[1] || c.custom.find(x => `custom:${x.id}` === slot)?.label || "Document";
+  const redo = new Set(c.can_insist.map(i => i.issue.split(".")).filter(([check]) => ["D1", "D2", "C"].includes(check)).map(([check, item]) => check === "C" ? `custom:${item}` : item));
+  const files = [...new Map(c.files.map(f => [f.slot, f])).values()];  // the newest of each
+  const typed = [["GSTIN", "gstin"], ["Company or LLP number", "company_number"], ["Udyam number", "udyam"], ["PAN", "pan"], ["Tax number", "tax_id"], ["Account number", "account_number"], ["IFSC", "ifsc"]].filter(([, n]) => c.form[n]);
+  return html`<div class="stay"><div class="panel sent"><h2>What you've sent</h2>
+    ${files.length ? html`<ul>${files.map(f => html`<li><strong>${label(f.slot)}</strong><small>${f.filename}</small>${c.can_edit && redo.has(f.slot) ? html`<em>Needs replacing</em>` : ""}</li>`)}</ul>` : ""}
+    ${typed.length ? html`<dl>${typed.map(([l, n]) => html`<div><dt>${l}</dt><dd>${c.form[n]}</dd></div>`)}</dl>` : ""}</div></div>`;
+}
+
 // The conversation redraws by itself, so a half-written message is never lost.
 function talk(messages, reviewing) {
   const last = messages.at(-1), waiting = reviewing && last.sender === "you" && Date.now() - new Date(last.created_at) < 60000;
@@ -227,11 +252,12 @@ function status(c, setup) {
   // Don't offer a proof this client never asked for.
   const asked = { gstin: "gstin", gst_certificate: "gstin", company_number: "company", udyam: "udyam", shop_licence: "shop_licence" };
   const useful = n => !asked[n] || c.form[n] || c.business_proof.accept.includes(asked[n]);
-  const now = list => list.filter(i => i[2].test(wanted)), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0])), fixes = FIX.filter(fits);
+  // The boxes come in the same order as the numbered requests above them.
+  const now = list => list.filter(i => i[2].test(wanted)).sort((a, b) => wanted.search(a[2]) - wanted.search(b[2])), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0])), fixes = FIX.filter(fits);
   // While a person has the case this is a chat: newest message last, box to write in below it.
   const conversation = c.messages.length ? html`<section><h2>Messages</h2><div class="talk"></div></section>` : "";
   page(html`<h1>${asks.length ? asks.length === 1 ? "We need one more thing from you" : `We need ${count(asks.length, "thing")} from you` : c.can_edit ? "We have a question for you" : TITLES[c.status]}</h1>
-    ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${a}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after">${c.busy ? html`<span class="spin"></span>` : ""}<span id="wait">${NOTES[c.status]}</span></p>` : ""}
+    ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${named(a, c.custom)}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after"><span id="wait">${NOTES[c.status]}</span></p>` : ""}${c.busy ? html`<ol class="steps" aria-live="polite"></ol>` : ""}
     ${reviewing ? conversation : ""}
     ${c.can_reply ? html`<form class="panel reply" novalidate>
       ${c.can_edit && now(fixes).length ? html`<div class="grid">${now(fixes).map(input)}</div>` : ""}${c.can_edit ? now(papers).map(([s, l]) => upload(s, l)) : ""}
@@ -241,11 +267,24 @@ function status(c, setup) {
         <div class="adders"><button type="button" class="plain" data-open="papers">${icon("add")}Send a file</button></div>`}
       <button class="button fit">Send</button></form>` : ""}
     ${c.can_apply_again ? html`<button type="button" class="button wide" id="again">Apply again</button>` : ""}
-    ${reviewing ? "" : conversation}`);
+    ${reviewing ? "" : conversation}`, "home", sent(c, foreign));
   if (c.messages.length) talk(c.messages, reviewing);
-  if (c.can_apply_again) $("#again").onclick = () => { writing = true; apply(setup, c.form); scrollTo(0, 0); };
+  if (c.can_apply_again) $("#again").onclick = () => { writing = true; apply(setup, c.form, c.id); scrollTo(0, 0); };
   if (c.busy) setTimeout(() => { if (here()) $("#wait").textContent = "This is taking longer than usual. You can come back later."; }, Math.max(0, 60 - c.busy_for) * 1000);
-  if (c.busy) every(2000, async () => { const fresh = await api("vendor/case").catch(() => null); if (fresh && here() && !fresh.busy) go("/", true); });
+  if (c.busy) {
+    // Steps tick one after another, and never before the server says they're finished.
+    let at = Math.max(0, c.steps.findIndex(s => s.state !== "done")), steps = c.steps;
+    let walking = false;
+    const walk = async upTo => {
+      if (walking) return;
+      walking = true;
+      for (; here(); at++, await pause(400)) { drawSteps(steps, at); if (at >= upTo()) break; }
+      walking = false;
+    };
+    const real = () => steps.findIndex(s => s.state !== "done");
+    walk(real);
+    every(1500, async () => { const fresh = await api("vendor/case").catch(() => null); if (!fresh || !here()) return; if (fresh.busy) { steps = fresh.steps; return walk(real); } if (walking) return; await walk(() => steps.length); if (here()) go("/", true); });
+  }
   // An approver can step in at any time, so this page keeps itself current unless something is being written.
   let writing = false;
   if (!c.busy && !reviewing) every(5000, async () => {
@@ -290,7 +329,8 @@ function status(c, setup) {
     if (stopAtProblem(form)) return;
     const task = async () => {
       if (!form.text.value.trim() && !Object.keys(changes).length && !insisted.size && !$$("input[type=file]", form).some(i => shown(i) && i.files[0])) throw new Error(c.can_edit ? "Correct a detail, add a file or write a message." : "Write a message or add a file.");
-      return api(`vendor/case/${c.id}/reply`, pack({ text: form.text.value, changes: JSON.stringify(changes), insist: JSON.stringify([...insisted]) }, form));
+      const arrived = async () => { const now = await api("vendor/case"); return now.status !== c.status || now.messages.length !== c.messages.length; };
+      return deliver(`vendor/case/${c.id}/reply`, pack({ text: form.text.value, changes: JSON.stringify(changes), insist: JSON.stringify([...insisted]) }, form), arrived);
     };
     if (await press($(".button", form), "Sending", "Sent", task)) { await pause(700); go("/", true); }
   };

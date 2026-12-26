@@ -23,6 +23,9 @@ log = logging.getLogger(__name__)
 DEFAULT_MODEL = "gemini-3.5-flash-lite"  # reads everything first
 BACKUP_MODEL = "gemini-3.1-flash-lite"  # its own 500 a day; steps in when the first one is busy
 CAREFUL_MODEL = "gemini-helium"  # second look, only when a reading is in doubt
+# Seconds to wait for an answer. Measured on 26 Dec 2026: Flash Lite 1 to 12 even for large photos,
+# Helium 6 to 74, and either can go silent.
+PATIENCE, CAREFUL_PATIENCE = 20, 20
 MIME = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".png": "image/png"}
 
 SAFETY = (
@@ -136,6 +139,7 @@ class GeminiAI:
                  [(self.model, 1), (self.backup_model, 8), (self.model, 15), (self.backup_model, None)])
         if quick:  # someone is waiting for an answer in a chat
             turns = [(self.model, 1), (self.backup_model, None)]
+        silent = 0
         for model, wait in turns:
             if not careful:
                 self._wait_for_turn()
@@ -148,7 +152,7 @@ class GeminiAI:
                                      "schema": shape.model_json_schema()},
                     generation_config={"thinking_level": thinking},
                     store=False,  # don't keep the conversation on Google's side
-                    timeout=90,
+                    timeout=CAREFUL_PATIENCE if careful else PATIENCE,
                 )
                 return shape.model_validate_json(answer.output_text or "")
             except ValidationError:
@@ -157,10 +161,13 @@ class GeminiAI:
             except Exception as error:
                 code = getattr(error, "status_code", None) or getattr(error, "code", None)
                 log.warning("%s failed: %s %s %s", model, type(error).__name__, code, str(error)[:160])
-                dropped = type(error).__name__ == "APIConnectionError"  # a timeout has its own name
-                if not (dropped or code in (429, 500, 502, 503)) or wait is None:
+                dropped = type(error).__name__ == "APIConnectionError"
+                timed_out = type(error).__name__ == "APITimeoutError"
+                silent += timed_out
+                # Two models that never answered are enough. Asking them again would only add minutes.
+                if not (dropped or timed_out or code in (429, 500, 502, 503)) or wait is None or silent == 2:
                     raise AIUnavailable from error
-                self.sleep(2 if dropped else wait)
+                self.sleep(0 if timed_out else 2 if dropped else wait)
 
     # ---------- what the agent asks for ----------
 
@@ -189,7 +196,7 @@ class GeminiAI:
         if careful and time.monotonic() >= self.careful_after:
             try:
                 answer = self._ask(prompt, shape, file, careful=True)
-            except AIUnavailable:  # most likely the daily allowance; leave it alone for a while
+            except AIUnavailable:  # out of allowance or too slow today; use the usual model for a while
                 self.careful_after = time.monotonic() + 15 * 60
         answer = answer or self._ask(prompt, shape, file)
         docs = []
