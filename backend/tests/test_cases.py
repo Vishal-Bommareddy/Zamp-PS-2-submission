@@ -12,7 +12,7 @@ from app.db import now, stamp
 from app.mail import MailError
 from app.form_setup import FLEXIBLE, BusinessProof, CustomItem, FormSetup
 from samples.run import Bench, play
-from samples.vendors import SCENARIOS, VENDORS, bank, doc
+from samples.vendors import MAHI_CERTIFICATE, SCENARIOS, VENDORS, bank, doc
 
 APPROVER = {"id": 0, "uid": "approver", "role": "approver"}
 
@@ -94,7 +94,7 @@ def test_no_proof_offered_is_asked_for(bench):
 
 
 def test_vendor_with_none_of_the_proofs_goes_to_a_person(bench):
-    assert bench.submit(flexible(bench, no_business_proof=True))[2] == "review"
+    assert bench.submit(flexible(bench, no_proof_reason="We are too small"))[2] == "review"
 
 
 def test_a_bad_optional_item_is_not_ignored(bench):
@@ -786,17 +786,6 @@ def test_every_kind_of_review_suggests_what_to_ask(bench):
         assert not any(w in said.lower() for w in ("another vendor", "fraud", "doesn't match", "suspicious"))
 
 
-def test_older_unsent_emails_get_the_name_and_sent_ones_do_not(bench):
-    _, case_id, _ = bench.submit(VENDORS["V9"])
-    _, other, _ = bench.submit(VENDORS["V4"])
-    with bench.db.open() as db:
-        db.execute("UPDATE emails SET body = 'The agent stopped here.'")
-        db.execute("UPDATE emails SET status = 'sent' WHERE case_id = ?", [other])
-    type(bench.db)(bench.db.path)
-    assert bench.view(case_id)["emails"][0]["body"] == "Arka stopped here."
-    assert bench.view(other)["emails"][0]["body"] == "The agent stopped here."
-
-
 def test_the_approver_reads_arka_and_never_agent(bench):
     for key in ("V1", "V4", "V7", "V9"):
         _, case_id, _ = bench.submit(VENDORS[key])
@@ -922,3 +911,88 @@ def test_the_same_foreign_number_twice_is_noticed(bench):
     abroad(bench, "Singapore", "201912345K")
     _, case_id, status = abroad(bench, "Singapore", "201912345K")
     assert status == "review" and statuses(bench.view(case_id)["runs"][-1]["findings"], "H10") == {"review"}
+
+
+def test_a_supporting_document_is_kept_but_never_counts(bench):
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    right = VENDORS["V1"]["files"]["gst_certificate"][0]
+    for _ in range(4):  # by itself it isn't a failed try, so nobody runs out of them
+        assert bench.reply(user, case_id, files={"supporting": [doc("unknown")]}) == "waiting"
+    assert bench.view(case_id)["attempts"] == {}
+    said = bench.view(case_id)["messages"][-1]["text"]
+    assert said.startswith("Thank you. We've added that") and "GST certificate" in said
+    # Even the very document we asked for proves nothing from here.
+    own = MAHI_CERTIFICATE["gst_certificate"][0]
+    assert bench.reply(user, case_id, files={"supporting": [own]}) == "waiting"
+    assert bench.reply(user, case_id, files={"supporting": [right], "gst_certificate": [own]}) == "approved"
+
+
+def test_a_message_with_a_supporting_document_still_counts(bench):
+    user, case_id, _ = bench.submit(VENDORS["V3"])
+    bench.reply(user, case_id, "That's my brother's account", files={"supporting": [doc("unknown")]})
+    assert bench.view(case_id)["attempts"] == {"E1": 1}
+
+
+def test_orders_in_a_supporting_document_go_to_a_person(bench):
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    assert bench.reply(user, case_id, files={"supporting": [doc("unknown", True)]}) == "review"
+
+
+def test_a_supporting_document_leaves_the_approvers_picture_alone(bench):
+    user, case_id, _ = bench.submit(VENDORS["V3"])
+    before = bench.view(case_id)["document"]
+    bench.reply(user, case_id, files={"supporting": VENDORS["V1"]["files"]["bank_proof"]})
+    view = bench.view(case_id)
+    assert view["document"] == before and view["uploads"][-1]["slot"] == "supporting"
+
+
+def letter(about, orders=False):
+    return {"supporting": [doc("unknown", orders, about=about)]}
+
+
+def described(bench, case_id):
+    return bench.view(case_id)["uploads"][-1]["docs"][0]["fields"]["about"]
+
+
+def test_the_approver_sees_what_a_supporting_document_looks_like(bench):
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    about = "a letter from a GST office about a name change"
+    assert bench.reply(user, case_id, files=letter(about)) == "waiting" and described(bench, case_id) == about
+    assert "name change" not in str(bench.cases.vendor_view(user, case_id))
+
+
+@pytest.mark.parametrize("about, orders", [("a genuine letter from the GST office", False), ("a verified certificate", False),
+                                           ("a letter from a bank", True), ("a " + "very " * 40 + "long letter", False)])
+def test_a_description_never_vouches_for_a_document(bench, about, orders):
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    bench.reply(user, case_id, files=letter(about, orders))
+    assert described(bench, case_id) == ""
+
+
+@pytest.mark.parametrize("said, shown", [("an official notice about a name", "a notice about a name"),
+                                         ("an official invoice", "an invoice"), ("two official letters", "two letters")])
+def test_the_word_official_is_left_out(bench, said, shown):
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    bench.reply(user, case_id, files=letter(said))
+    assert described(bench, case_id) == shown
+
+
+def test_saying_it_is_correct_with_proof_reaches_the_approver_together(bench):
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    bench.cases.reply(user, case_id, "", None, bench.files(letter("a letter")), ["D1.gst_certificate"])
+    assert bench.cases.process(case_id) == "review" and described(bench, case_id) == "a letter"
+
+
+def test_a_file_sent_during_review_is_described_and_decides_nothing(bench):
+    user, case_id, status = bench.submit(VENDORS["V9"])
+    assert status == "review" and bench.reply(user, case_id, files=letter("a letter")) == "review"
+    assert described(bench, case_id) == "a letter"
+    assert not any(m["pressure"] for m in bench.view(case_id)["messages"])
+
+
+def test_orders_in_a_file_sent_during_review_are_shown_to_the_approver(bench):
+    user, case_id, _ = bench.submit(VENDORS["V9"])
+    bench.reply(user, case_id, files=letter("a letter", True))
+    messages = bench.view(case_id)["messages"]
+    assert [m["text"] for m in messages if m["pressure"]] == ["Sent supporting.pdf"]
+    assert "can't change the result" in messages[-1]["text"]

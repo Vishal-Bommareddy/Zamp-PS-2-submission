@@ -1,4 +1,4 @@
-"""What the agent asks the AI to do. The Gemini version comes in step 3.
+"""What the agent asks the AI to do. gemini.py is the real one; NoAI stands in without a key.
 
 The AI only reads and explains. Every answer goes back through code in checks.py.
 """
@@ -40,13 +40,17 @@ class Reply:
 
 
 class NoAI:
-    """Used until an AI is connected. The agent then retries and asks a person."""
+    """Used when there is no key. The agent then retries and asks a person."""
 
     def read_documents(self, path: str, filename: str, custom: list[dict], careful: bool = False) -> list[Doc]:
         """Never receives the form, so a document can't be told what to repeat.
 
         `careful` asks for a second, stronger reading.
         """
+        raise AIUnavailable
+
+    def describe_document(self, path: str) -> Doc:
+        """What a supporting document appears to be, for the approver. Never whether it is true or useful."""
         raise AIUnavailable
 
     def has_instructions(self, texts: list[str]) -> bool:

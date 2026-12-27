@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS cases (
     form_scanned INTEGER NOT NULL DEFAULT 0,
     replies INTEGER NOT NULL DEFAULT 0,
     questions INTEGER NOT NULL DEFAULT 0,
-    pending_reply TEXT,               -- 'message' or 'changes' until the agent has handled it
+    pending_reply TEXT,               -- message, changes, insist or extra, until the agent has handled it
     response TEXT NOT NULL DEFAULT '',  -- what the AI suggests saying to the last message
     approver_asked INTEGER NOT NULL DEFAULT 0,
     pan TEXT NOT NULL DEFAULT '',
@@ -143,12 +143,19 @@ class Database:
                 if column not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
                     # a database made before this column existed
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-            db.execute("UPDATE users SET demo = 1 WHERE uid = 'demo.approver' OR uid LIKE 'guest-%'")
-            # emails written before the product had a name; sent ones stay as they went out
-            for old, new in (("The agent stopped", "Arka stopped"), ("The agent rejected", "Arka rejected")):
-                db.execute("UPDATE emails SET body = replace(body, ?, ?) WHERE status != 'sent' AND body LIKE ?",
-                           [old, new, old + "%"])
             db.commit()
+        finally:
+            db.close()
+
+    @contextmanager
+    def read(self):
+        """For pages that only look. It takes no lock, so nobody waits, and refuses to write."""
+        db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA query_only = ON")
+            db.execute("BEGIN")  # everything read belongs to the same moment
+            yield db
         finally:
             db.close()
 

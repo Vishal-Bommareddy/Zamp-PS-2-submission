@@ -42,3 +42,39 @@ def test_rules_only_comparison(tmp_path):
     assert rules[ids["V4"]] == "approved"  # wrongly: nobody noticed the caterer
     assert rules[ids["V7"]] == "rejected"
     assert rules[ids["V8"]] == "stopped"
+
+
+def wins(bench):
+    return {r["name"]: r["better"] for r in bench.cases.compare() if r["better"]}
+
+
+def test_every_kind_of_win_is_counted(tmp_path):
+    bench = Bench(tmp_path)
+    for name in ("V1", "V2", "V3", "V4", "V5", "V7", "V9", "V10"):
+        bench.submit(VENDORS[name])
+    user, case_id, _ = bench.submit(VENDORS["V6"])
+    mahi = "Mahi Textiles"
+    assert wins(bench)[mahi] == "Wrong document", "still waiting for the right one"
+    fix, _ = BY_TITLE["V6 wrong document, then fixed"]["then"][0]
+    assert bench.reply(user, case_id, **fix) == "approved"
+    assert wins(bench) == {
+        "Sharma Displays": "The account belongs to the owner, Rakesh Kumar Sharma",
+        "Crestline Ventures": "Registered for restaurant services and outdoor catering services, but offers laptops",
+        mahi: "Sent the wrong document first. Arka asked for the GST certificate"}
+
+
+def test_a_win_stops_counting_when_a_person_decides_the_other_way(tmp_path):
+    bench = Bench(tmp_path)
+    crestline, sharma = (bench.submit(VENDORS[v])[1] for v in ("V4", "V2"))
+    assert len(wins(bench)) == 2
+    with bench.db.open() as db:
+        db.execute("UPDATE cases SET status = 'approved', decided_by = 'approver' WHERE id = ?", [crestline])
+        db.execute("UPDATE cases SET status = 'rejected', decided_by = 'approver' WHERE id = ?", [sharma])
+    assert wins(bench) == {}
+
+
+@pytest.mark.parametrize("title", ["V1 everything matches", "V1 AI is down", "V1 GST registry is down", "V1 missing document",
+                                   "V1 same GSTIN submitted again"])
+def test_no_win_is_claimed_without_one(title, tmp_path):
+    bench, *_ = play(BY_TITLE[title], tmp_path)
+    assert wins(bench) == {}

@@ -68,7 +68,7 @@ class Accounts:
         return password
 
     def exists(self, uid: str) -> bool:
-        with self.db.open() as db:
+        with self.db.read() as db:
             return db.execute("SELECT 1 FROM users WHERE uid = ?", [uid.strip().lower()]).fetchone() is not None
 
     def sign_in(self, uid: str, password: str) -> tuple[str, dict]:
@@ -146,7 +146,7 @@ class Accounts:
 
     def can_go_back(self, ticket: str | None) -> list[str]:
         """The vendors this browser applied as, newest first."""
-        with self.db.open() as db:
+        with self.db.read() as db:
             space = self.copies.find(db, ticket)
             return [r["uid"] for r in db.execute(
                 "SELECT uid FROM users WHERE space = ? AND demo = 1 AND role = 'vendor' "
@@ -156,7 +156,7 @@ class Accounts:
         """So signing in with a kept password also brings the rest of that copy to this browser."""
         if not user["demo"]:
             return None  # someone invited as a vendor must not become the approver
-        with self.db.open() as db:
+        with self.db.read() as db:
             row = db.execute("SELECT ticket FROM spaces WHERE id = ?", [user["space"]]).fetchone()
         return row["ticket"] if row else None
 
@@ -185,7 +185,7 @@ class Accounts:
 
     def sign_in_details(self, user: dict) -> dict:
         self.only_visitor(user)
-        with self.db.open() as db:
+        with self.db.read() as db:
             shown = db.execute("SELECT shown_password FROM users WHERE id = ?", [user["id"]]).fetchone()[0]
             space = db.execute("SELECT kept FROM spaces WHERE id = ?", [user["space"]]).fetchone()
         return {"uid": user["uid"], "password": shown, "named": not user["uid"].startswith(GUEST),
@@ -199,11 +199,13 @@ class Accounts:
     def who(self, token: str | None) -> dict | None:
         if not token:
             return None
-        with self.db.open() as db:
+        with self.db.read() as db:
             row = db.execute("SELECT users.* FROM sessions JOIN users ON users.id = sessions.user_id "
                              "WHERE sessions.token = ? AND sessions.expires_at > ?",
                              [_digest(token), stamp()]).fetchone()
-            if row:
+            idle = row and self.copies.idle(db, row["space"])
+        if idle:
+            with self.db.open() as db:
                 self.copies.used(db, row["space"])
         return _public(as_dict(row)) if row else None
 
@@ -239,7 +241,7 @@ class Accounts:
         return password
 
     def all(self) -> list[dict]:
-        with self.db.open() as db:
+        with self.db.read() as db:
             return [_public(as_dict(r)) for r in db.execute("SELECT * FROM users WHERE space = '' ORDER BY role, uid")]
 
     def _set(self, user_id: int, password: str, must_change: int):

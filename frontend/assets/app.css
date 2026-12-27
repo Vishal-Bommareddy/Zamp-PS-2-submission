@@ -4,8 +4,8 @@
 .logo{display:block;height:26px;width:auto;overflow:visible} .logo .sun{fill:var(--act)}
 
 /* ---------- staff frame ---------- */
-.app{--full:264px;--rail:72px;--nav:var(--full);display:grid;grid-template-columns:var(--nav) minmax(0,1fr);min-height:100vh;max-width:1520px}
-.app.with-aside{grid-template-columns:var(--nav) minmax(0,1fr) 388px}
+.app{--full:264px;--rail:72px;--nav:var(--full);display:grid;grid-template-columns:var(--nav) minmax(0,1fr);min-height:100vh}
+.app.with-aside{grid-template-columns:var(--nav) minmax(0,1fr) clamp(388px,27vw,540px)}
 .app[data-nav=rail]{--nav:var(--rail)}
 
 /* The column changes size at once; the bar itself glides over it. Everything that stays
@@ -55,21 +55,37 @@
 #account>*{display:flex;align-items:center;gap:12px;width:100%;height:46px;padding:0 14px 1px;border:0;border-radius:12px;background:none;text-decoration:none;font-weight:500;cursor:pointer;transition:background .15s}
 #account>*:hover,#account>*:focus-visible{background:var(--well);outline-offset:-3px} #account .leave{color:var(--clash)} #account .leave:hover,#account .leave:focus-visible{background:var(--clash-soft)}
 
-.app>main{padding:44px 40px var(--s7) 48px;max-width:900px;width:100%}
-main>h1{margin-left:-2px;max-width:17em}
+.app>main{padding:44px 48px var(--s7);max-width:1760px;width:100%} .with-aside>main{padding-right:40px}
+main h1{margin-left:-2px;max-width:24em} .with-aside>main>h1{max-width:19em}
 .about{color:var(--ink-2)} .about strong{color:var(--ink)} .about+h1{margin-top:var(--s3)}
-.after{margin-top:var(--s5);max-width:60ch;text-wrap:balance} .after .spin{display:inline-block;margin-right:10px;vertical-align:-3px}
+.after{margin-top:var(--s5);max-width:60ch;text-wrap:balance}
 section{margin-top:var(--s7)} section>h2+*{margin-top:20px} section>p{max-width:62ch} section>p+*{margin-top:20px}
 .narrow{max-width:460px}
 .bones .bone+.bone{margin-top:var(--s3)}
 .lonely{padding-top:12vh} .lonely h1{margin-bottom:var(--s4)} .lonely p+p{margin-top:var(--s4)}
 
+/* ---------- using the width ---------- */
+/* Long lines are hard to read, so wide screens get a second column instead of longer text. */
+.versus td:nth-child(1){width:24%} .versus td:nth-child(2){width:32%}
+@media (min-width:1181px){
+  .rows{--say:clamp(220px,25%,360px);--gap:56px} .rows section{display:grid;grid-template-columns:var(--say) minmax(0,1fr);column-gap:var(--gap);align-items:start}
+  .rows section+section{border-top:1px solid var(--well-2);padding-top:var(--s6);margin-top:var(--s6)}
+  .rows>:is(.button,.form-problem){margin-left:calc(var(--say) + var(--gap));width:calc(100% - var(--say) - var(--gap))} .rows>.button.wide{width:fit-content}
+  .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s7);align-items:start}
+  .stream{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--s6)} .stream :is(.moment,.ending){grid-column:1/-1}
+}
+@media (min-width:1280px){.home{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:var(--s7);align-items:start} .home>.people{margin-top:var(--s6)} .home>.also{margin-top:var(--s6)} .home>.also section:first-child{margin-top:0}}
+.say h2+p{margin-top:var(--s2);color:var(--ink-2)} .say+*>:first-child{margin-top:0} .split .narrow{max-width:none}
+@media (min-width:1181px){.split>.own-details{margin-top:0}}
+@media (max-width:1180px){.say+*{margin-top:20px} .split>*+*{margin-top:var(--s6)}
+  .split:has(.own-details){display:flex;flex-direction:column} .split:has(.own-details)>div:first-child{display:contents} .split:has(.own-details) section{order:1}}
+
 /* ---------- lists ---------- */
 .people{margin-top:var(--s6);display:grid;gap:var(--s2)}
-.people a{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) auto;gap:var(--s4);align-items:baseline;padding:21px 24px 22px;border-radius:16px;background:var(--well);text-decoration:none;transition:background .15s}
-.people a:hover{background:var(--well-2)} .people strong{font-size:18px} .people time{color:var(--ink-2)} .fresh{font-weight:600;color:var(--ink)} .people .fresh{display:block;margin-top:2px} .people .spin{align-self:center}
+.people a{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:var(--s4);align-items:baseline;padding:21px 24px 22px;border-radius:16px;background:var(--well);text-decoration:none;transition:background .15s}
+.people a:hover{background:var(--well-2)} .people strong{font-size:18px} .people time{color:var(--ink-2);min-width:7.4em;text-align:right} .fresh{font-weight:600;color:var(--ink)} .people .fresh{display:block;margin-top:2px} .people .spin{align-self:center}
 .people.quiet{gap:0;margin-top:12px} .people.quiet a{background:none;padding:11px 0 12px} .people.quiet strong{font-size:16px;font-weight:500} .people.quiet a:hover strong{text-decoration:underline;text-underline-offset:4px}
-.people.quiet span:not(.spin){color:var(--ink-2)}
+.people.quiet span:not(.spin){color:var(--ink-2)} .home .quiet a{grid-template-columns:minmax(0,1fr) auto auto}
 .table{width:100%;margin-top:var(--s6);border-collapse:collapse}
 .filters{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:20px;margin-top:var(--s6)} .filters+.table{margin-top:var(--s5)}
 .mails{display:grid} .mails details{border-top:1px solid var(--well-2)} .mails summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s4);padding:12px 0 13px;cursor:pointer;list-style:none} .mails summary::-webkit-details-marker{display:none}
@@ -78,13 +94,18 @@ section{margin-top:var(--s7)} section>h2+*{margin-top:20px} section>p{max-width:
 .table td{padding:13px 16px 14px 0;border-top:1px solid var(--well-2);vertical-align:top} .table td>*{display:block} .table td>a,.table .link{display:inline}
 .table .date,.table th{white-space:nowrap} .table td strong{font-weight:500} .right{text-align:right}
 
+/* one block per vendor: its name once, then everything that happened, newest first */
+#overview .after{text-wrap:pretty;max-width:72ch}
+.runs tbody th{padding:13px 24px 14px 0;border-top:1px solid var(--well-2);vertical-align:top;font:var(--t-body);color:var(--ink);white-space:normal;width:22%} .runs td:nth-of-type(1){width:18%;overflow-wrap:anywhere} .runs th a{font-weight:600} .runs th small{display:block;margin-top:2px}
+.runs tr+tr td{border-top:0;padding-top:0} .runs .fresh{margin-top:2px} .runs .spin{margin-top:3px} .runs td:first-of-type{color:var(--ink-2)} .runs td a{text-decoration-color:transparent} .runs td a:hover{text-decoration-color:currentColor}
+
 /* what a vendor wrote to sway us, in their own words */
 .pushed{margin-top:var(--s5);padding:16px 20px 18px;border-radius:16px;background:var(--clash-soft)} .pushed strong{color:var(--clash)} .pushed p{margin-top:4px} .pushed time{font:var(--t-small);color:var(--ink-2);margin-left:6px;white-space:nowrap}
 
 /* ---------- the comparison ---------- */
 .compare{margin-top:var(--s6);display:grid;gap:28px}
 .who{display:flex;align-items:center;gap:var(--s2);margin-bottom:var(--s3)}
-.name{--w:min(53px,calc((100cqi - 32px)/var(--cells) - 3px))} .compare>div{container-type:inline-size}
+.name{--w:min(clamp(53px,3.4vw,66px),calc((100cqi - 32px)/var(--cells) - 3px))} .compare>div{container-type:inline-size}
 .tray i{width:var(--w);height:calc(var(--w)*1.24);font-size:calc(var(--w)*.6)}
 .tray.clash i:not(:empty){animation:point .45s var(--ease);animation-delay:calc(var(--n)*70ms + .3s)}
 @keyframes point{40%{transform:translateY(-7px)}}
@@ -108,8 +129,8 @@ aside{padding:28px 28px 28px 0}
 .panel{display:grid;gap:20px} .panel h2{padding:6px 4px 0} .outcome{gap:6px;padding-bottom:22px} .outcome p,.decide .explain{padding:0 4px;color:var(--ink-2)} .decide[hidden]{display:none} .outcome .plain{justify-self:start;margin:10px 4px 0;background:var(--well-2)}
 .panel :is(input,textarea,select,.drop,.button){border-radius:calc(var(--r) - var(--p))}
 [data-warning]:empty{display:none} .warning{margin:0 4px;color:var(--clash);font-size:15px}
-.papers{margin-top:28px;padding:0 16px} .papers ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:var(--s3)}
-.paper{display:block;width:100%;padding:0;border:0;background:none;border-radius:12px;cursor:zoom-in} .paper img{display:block;width:100%;height:auto;border-radius:12px}
+.papers{margin-top:28px;padding:0 16px} .papers ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:var(--s3)} .papers .extra{flex-basis:100%;margin-top:6px} .papers .extra>*{display:block;text-align:left;overflow-wrap:anywhere}
+.paper{display:block;width:100%;padding:0;border:0;background:none;border-radius:12px;cursor:zoom-in} .paper img{display:block;width:100%;height:auto;border-radius:12px} .paper .page{width:auto;max-width:100%;max-height:440px;border:1px solid var(--line);border-radius:6px}
 .sheet{display:grid;place-items:center;height:104px;border:1px solid var(--line);border-radius:12px;font-weight:600}
 .link{padding:0;border:0;background:none;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:var(--line);cursor:pointer;font-size:15px} .link:hover{text-decoration-color:currentColor}
 .demo{padding:20px 16px 0}
@@ -125,7 +146,7 @@ aside{padding:28px 28px 28px 0}
 .stream li.waiting{color:var(--ink-2)} .stream li.clash{color:var(--clash);font-weight:600}
 .stream .moment{display:block;color:var(--ink-2);margin-top:var(--s5)} .stream .moment strong{color:var(--ink)} .stream time{font:var(--t-small);color:var(--ink-2);margin-left:var(--s2)}
 .stream .moment:first-child{margin-top:0}
-.stream .ending{display:block;margin-top:var(--s4);padding:18px 20px 20px;border-radius:16px;background:var(--well);color:var(--ink);font-weight:400} .stream .ending time{margin:6px 0 0;display:block} .ending p{margin-top:4px;color:var(--ink-2)}
+.stream .here{box-shadow:inset 0 0 0 2px var(--ink)} .stream .ending{display:block;margin-top:var(--s4);padding:18px 20px 20px;border-radius:16px;background:var(--well);color:var(--ink);font-weight:400} .stream .ending time{margin:6px 0 0;display:block} .ending p{margin-top:4px;color:var(--ink-2)}
 .stream .new{animation:arrive .4s var(--ease) backwards} @keyframes arrive{from{opacity:0;transform:translateY(10px)}}
 .working{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s5);color:var(--ink-2)}
 .button.wide{width:fit-content;padding:0 28px 1px;border-radius:12px;margin-top:var(--s6);text-decoration:none}
@@ -142,11 +163,10 @@ aside{padding:28px 28px 28px 0}
 .welcome .door{width:100%;margin:auto;padding:24px} .welcome .door h1{margin-top:0}
 .button.second{background:var(--well-2);color:var(--ink)} .button.second:hover{background:var(--line)}
 .notice{margin-top:var(--s5);padding:14px 16px 15px;border-radius:12px;background:var(--well);max-width:62ch}
-.app>main.visitor{max-width:848px}
 button.item{width:100%;padding:0;border:0;background:none;text-align:left;cursor:pointer}
 .back{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:var(--s4)} .own-details{margin-top:var(--s6)} .own-details .plain,.small-box .panel .plain{justify-self:start;margin:0 4px 4px;background:var(--well-2)}
 .small-box{margin:auto;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:28px;border:0;border-radius:28px;background:var(--page);color:var(--ink)} .small-box::backdrop{background:rgb(23 23 23/.7)} .small-box p{margin-top:var(--s2);color:var(--ink-2)} .small-box .panel{margin-top:20px;gap:12px} .small-box .acts{margin-top:12px} .small-box .panel+.acts{margin-top:20px} .small-box .button{border-radius:12px} .small-box .acts .button{height:50px} .small-box .acts .plain{width:100%;justify-content:center;min-height:50px} .small-box>.link{display:block;margin:18px auto 0}
-.visitor form>section:first-child{margin-top:var(--s6)} .visitor form>.button{margin-top:var(--s7);border-radius:14px}
+.visitor form>.button{margin-top:var(--s7);border-radius:14px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .field{display:block;min-width:0} .field select{appearance:none;display:block;width:100%;height:51px;padding:0 40px 1px 14px;border:1px solid var(--line);border-radius:12px;font:inherit;color:inherit;
   background:var(--page) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1.5 1.5 4.5 4.5 4.5-4.5' fill='none' stroke='%23525252' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 15px center;cursor:pointer}
@@ -156,16 +176,16 @@ button.item{width:100%;padding:0;border:0;background:none;text-align:left;cursor
 .drop b{font-weight:600;overflow-wrap:anywhere} .drop em{font-style:normal;font-size:14px;color:var(--ink-2);text-align:right}
 .proof+.proof{margin-top:var(--s6)} .proof>.link{margin-top:var(--s3)} .adders{display:flex;flex-wrap:wrap;gap:var(--s2)} 
 .tick{display:flex;gap:var(--s3);align-items:center;margin-top:20px;cursor:pointer;width:fit-content} .tick input{width:20px;height:20px;accent-color:var(--ink)} #why{margin-top:var(--s4)} .early{margin-top:var(--s5)} .early .tick{margin-top:0} .early .explain{margin:6px 0 0 32px} .visitor .early+section{margin-top:var(--s6)} [data-field=proof]:not([data-problem]){display:none} #adders{margin-top:20px} #proofs:empty+#adders{margin-top:0} .rule{margin:var(--s2) 4px 0}
-.todo{margin-top:var(--s5);padding-left:1.3em;display:grid;gap:var(--s3);font-size:18px;max-width:58ch} .sure{margin-top:6px;font-size:15px;color:var(--ink-2)} .sure .link{color:var(--ink)} .todo li:only-child{list-style:none;margin-left:-1.3em}
+.todo{margin-top:var(--s5);padding-left:1.3em;display:grid;gap:var(--s3);font-size:18px;max-width:58ch} .sure{margin-top:6px;font-size:15px;color:var(--ink-2)} .sure .link{color:var(--ink)} .sure .upload{margin-top:12px;color:var(--ink)} .todo li:only-child{list-style:none;margin-left:-1.3em}
 .steps{list-style:none;padding:0;margin-top:var(--s5);display:grid;gap:14px} .steps li{display:grid;grid-template-columns:20px 1fr;gap:var(--s3);align-items:center;color:var(--ink-2)} .steps .now{color:var(--ink);font-weight:600} .steps .now small{font-weight:400} .steps .done{color:var(--ink)} .steps .spin,.steps .later{width:16px;height:16px;margin:2px} .steps .later{border-radius:50%;border:2px solid var(--well-2)}
-.sent{gap:18px} .sent ul{list-style:none;padding:0 4px;display:grid;gap:14px} .sent li>*,.sent dt,.sent dd{display:block;margin:0;overflow-wrap:anywhere} .sent em{font-style:normal;font-weight:600;font-size:14px;color:var(--clash)} .sent dl{display:grid;gap:12px;padding:0 4px 8px} .sent ul+dl{border-top:1px solid var(--well-2);padding-top:18px} .sent dt{font:var(--t-small);color:var(--ink-2)} .sent dd{font-weight:500}
-.reply{margin-top:var(--s6)} .visitor .reply>.button{margin-top:0} .reply>.upload,.reply .upload:first-child{margin-top:0} .reply .plain{background:var(--well-2)} .problem.form-problem{margin:0 4px;font-size:15px} form>.form-problem+.button{margin-top:var(--s4)!important} .visitor form>.form-problem{margin-top:var(--s6)}
+.sent{gap:18px} .sent ul{list-style:none;padding:0 4px;display:grid;gap:14px} .sent li>*,.sent dt,.sent dd{display:block;margin:0;overflow-wrap:anywhere} .sent .link{display:block;text-align:left;font-size:14px} .sent .swap{margin-top:4px;color:var(--ink-2)} .sent .paper{width:fit-content;max-width:100%;margin-top:8px} .sent li>span{font-size:14px} .sent .paper img{width:auto;max-width:100%;max-height:300px} .sent .sheet{padding:0 28px;height:48px} .sent em{font-style:normal;font-weight:600;font-size:14px;color:var(--clash)} .sent dl{display:grid;gap:12px;padding:0 4px 8px} .sent ul+dl{border-top:1px solid var(--well-2);padding-top:18px} .sent dt{font:var(--t-small);color:var(--ink-2)} .sent dd{font-weight:500}
+.reply{margin-top:var(--s6)} .visitor .reply>.button{margin-top:0} .reply>.upload,.reply .upload:first-child{margin-top:0} .reply #swaps:empty{display:none} .reply .plain{background:var(--well-2)} .problem.form-problem{margin:0 4px;font-size:15px} form>.form-problem+.button{margin-top:var(--s4)!important} .visitor form>.form-problem{margin-top:var(--s6)}
 
 /* ---------- admin ---------- */
 main>form.panel,#made .panel{margin-top:var(--s6)} #made .panel{margin-top:var(--s4)} .secret dl{padding:0 4px;display:grid;gap:4px} .secret dt{font:var(--t-small);color:var(--ink-2)} .secret dd{margin:0 0 8px;font-size:20px;font-weight:600;overflow-wrap:anywhere} .secret p{padding:0 4px 6px}
 .secret .code{font-family:ui-monospace,Consolas,monospace;font-weight:500} /* the one place mono helps: telling l, 1 and I apart */
-.explain{color:var(--ink-2)} section>.explain{margin-top:var(--s3)} .asks{list-style:none;padding:0;display:grid;gap:22px} .asks li{display:grid;grid-template-columns:1fr 320px;gap:var(--s5);align-items:center} .asks li>div>*{display:block} .asks .choice{display:grid}.asks .choice button{display:block}
-.fine.two li{grid-template-columns:20px 236px 1fr} .own{margin:20px 0;max-width:560px} .own .link{justify-self:start;margin:0 4px 6px} .plain+.button{margin-top:var(--s6)}
+.explain{color:var(--ink-2)} section>.explain{margin-top:var(--s3)} .asks{list-style:none;padding:0;display:grid;gap:22px} .asks li{display:grid;grid-template-columns:1fr 320px;gap:var(--s5);align-items:center} .asks li>div>*{display:block}
+.own{margin:0 0 20px} .own .link{justify-self:start;margin:0 4px 6px}
 
 /* ---------- smaller screens ---------- */
 @media (max-width:1180px){.app.with-aside{grid-template-columns:var(--nav) minmax(0,1fr)} .side{grid-row:1/3} .with-aside aside{grid-column:2;padding:0 40px 48px 48px}}
@@ -178,7 +198,9 @@ main>form.panel,#made .panel{margin-top:var(--s6)} #made .panel{margin-top:var(-
   .top .fold,[data-nav=rail] .top .fold{left:auto;right:52px;opacity:1;background:none} [data-nav=rail] .top .rest{opacity:1} .top .brand{margin-left:8px}
   .welcome{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr} .poster{gap:10px;padding:24px} .poster .logo{height:40px} .poster p{font-size:16px} .welcome .door{margin:0 auto;padding:28px 24px}
   .links{overflow:hidden;min-height:0} [data-nav=rail] .queue{grid-template-rows:1fr;opacity:1;visibility:inherit;transition:none} [data-nav=rail] .item:before{width:100%}
-  .people a{grid-template-columns:1fr auto} .people a>:nth-child(2){grid-row:2;grid-column:1/-1} .fine li,.fine.two li{grid-template-columns:20px 1fr} .fine li span:last-child{grid-column:2}
+  .people a{grid-template-columns:1fr auto} .people a>:nth-child(2){grid-row:2;grid-column:1/-1} .fine li{grid-template-columns:20px 1fr} .fine li span:last-child{grid-column:2}
   .grid,.filters{grid-template-columns:1fr} .asks li{grid-template-columns:1fr;gap:var(--s3)} .name{gap:8px} .tray{--o:11px;--g:3px;gap:2px} .line{font-size:22px} section{margin-top:48px}
-  .table{display:block;overflow-x:auto} .drop{flex-direction:column;gap:2px} .drop em{text-align:left}
+  .runs,.runs tbody,.runs tbody th{display:block;width:auto} .runs thead{display:none} .runs tbody{border-top:1px solid var(--well-2);padding:14px 0} .runs tbody th{border:0;padding:0 0 6px}
+  .runs tr{display:grid;grid-template-columns:1fr auto;gap:0 var(--s4);padding:5px 0} .runs tbody th,.runs td:nth-of-type(2){grid-column:1/-1} .runs td,.runs tr+tr td{border:0;padding:0} .runs td:nth-of-type(1){width:auto} .runs td:nth-of-type(4){order:1;color:var(--ink-2)} .runs td:nth-of-type(2){order:2} .runs td:nth-of-type(3){order:3;color:var(--ink-2)}
+  .table:not(.runs){display:block;overflow-x:auto} .drop{flex-direction:column;gap:2px} .drop em{text-align:left}
 }

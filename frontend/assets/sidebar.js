@@ -1,26 +1,26 @@
 // The side bar that folds into a slim rail, and the profile menu.
-import { $, html, icon } from "./lib.js";
+import { $, app, html, icon, logo } from "./lib.js";
 import { me, signOut } from "./main.js";
 
 const KEY = "sidebar", small = matchMedia("(max-width:820px)"), calm = matchMedia("(prefers-reduced-motion:reduce)");
 const EASE = "cubic-bezier(.2,.8,.2,1)", TIME = 300;
 
-export const saved = () => { try { return localStorage.getItem(KEY) === "rail" ? "rail" : "full"; } catch { return "full"; } };
+const saved = () => { try { return localStorage.getItem(KEY) === "rail" ? "rail" : "full"; } catch { return "full"; } };
 const remember = state => { try { localStorage.setItem(KEY, state); } catch { /* private window */ } };
 
 export const item = (href, name, label, { count = "", current = false } = {}) => html`
   <a class="item" href="${href}" data-link title="${label}" ${current ? html`aria-current="page"` : ""}><span class="slot">${icon(name)}</span><span class="text">${label}</span><span class="count">${count}</span></a>`;
 
 // ---------- profile ----------
-const ROLE = { vendor: "Vendor", approver: "Approver", admin: "Admin" };
-export const profile = () => html`
+export const ROLE = { vendor: "Vendor", approver: "Approver", admin: "Admin" };
+const profile = () => html`
   <button type="button" class="profile" popovertarget="account" aria-label="Your account, ${me.uid}" title="${me.uid}">
     <span class="slot"><span class="face">${me.uid[0].toUpperCase()}</span></span><span class="text"><strong>${me.uid}</strong>${me.uid === ROLE[me.role].toLowerCase() ? "" : html`<small>${ROLE[me.role]}</small>`}</span></button>
   <div id="account" popover role="menu" aria-label="Your account">
     ${me.demo ? "" : html`<a role="menuitem" href="/password" data-link>${icon("key")}Change password</a>`}
     <button type="button" role="menuitem" class="leave">${icon("logout")}Sign out</button></div>`;
 
-export function wireProfile() {
+function wireProfile() {
   const button = $(".profile"), menu = $("#account");
   $(".leave", menu).onclick = signOut;
   menu.addEventListener("beforetoggle", e => {
@@ -39,10 +39,9 @@ export function wireProfile() {
     items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
   });
 }
-export const menuOpen = () => $("#account")?.matches(":popover-open");
 
 // ---------- folding ----------
-export const toggleButton = () => html`<button type="button" class="slot fold" data-fold>${icon("left_panel_close")}</button>`;
+const toggleButton = () => html`<button type="button" class="slot fold" data-fold>${icon("left_panel_close")}</button>`;
 
 function label(frame) {
   const open = small.matches ? frame.dataset.menu === "open" : frame.dataset.nav === "full", button = $("[data-fold]", frame);
@@ -71,7 +70,12 @@ function fold() {
   });
 }
 
-export function wireSidebar() {
+// The frame around every page once you're signed in.
+export function shell(links, content, { side = "", label: about = "Menu", kind = "" } = {}) {
+  app.innerHTML = html`<div class="app ${side ? "with-aside" : ""}" data-nav="${saved()}"><nav class="side" aria-label="${about}"><div class="rail">
+      <div class="top"><a class="brand" href="/" data-link>${logo}</a>${toggleButton()}</div>
+      <div class="menu"><div class="links">${links}</div></div>${profile()}</div></nav>
+    <main class="${kind}">${content}</main>${side ? html`<aside>${side}</aside>` : ""}</div>`;
   const frame = $(".app");
   $("[data-fold]", frame).onclick = fold;
   label(frame); wireProfile();

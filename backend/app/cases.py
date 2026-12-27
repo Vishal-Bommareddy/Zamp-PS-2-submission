@@ -6,33 +6,33 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from . import ids
 from .ai import AIUnavailable, Doc
-from .checks import CAN_INSIST, DOC_LABELS, ERROR, FORM_LABELS, VENDOR, CaseChecks, Finding, check_duplicates, sentence
-from .copies import Copies, unused
+from .checks import CAN_INSIST, DOC_LABELS, ERROR, FINE, FORM_LABELS, VENDOR, CaseChecks, Finding, check_duplicates, sentence
+from .copies import BUSY, Copies, unused
 from .db import Database, as_dict, insert, now, stamp, update
 from .decide import APPROVED, REJECTED, RETRYING, UNDER_REVIEW, WAITING, decide
 from .form_setup import PRESETS, FormSetup
+from .history import steps, summary
 from .mail import MailError
-from .rules_only import judge
+from .rules_only import better, judge
 from .settings import Settings
 from .story import answers, document_for, lead_problem, short_reason, suggested_ask, tell
 
 log = logging.getLogger(__name__)
 
 CHECKING, CLOSED = "checking", "closed"
+SUPPORTING = "supporting"  # a file that only helps a person. The checks never use it
 ON_HOLD = "on_hold"  # an email only: an approval was taken back
-BUSY = (CHECKING, RETRYING)
-OPEN = (CHECKING, RETRYING, WAITING, UNDER_REVIEW)
+OPEN = (*BUSY, WAITING, UNDER_REVIEW)
 
 FORM_FIELDS = {
     "business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id", "state", "pan", "gstin",
-    "no_gstin_reason", "no_proof_reason", "no_business_proof", "company_number", "udyam", "account_name", "account_number",
-    "ifsc", "enterprise_size", "contact_name", "contact_role",
+    "no_proof_reason", "company_number", "udyam", "account_number", "ifsc", "enterprise_size",
 }
-FREE_TEXT = ("business_name", "business_type_other", "supplies", "no_proof_reason", "no_gstin_reason",
-             "country", "contact_name", "contact_role")
+FREE_TEXT = ("business_name", "business_type_other", "supplies", "no_proof_reason", "country")
 ID_FIELDS = {"tax_id", "pan", "gstin", "company_number", "udyam", "ifsc", "account_number"}
 
 WHAT_CHANGED = FORM_LABELS | {"tax_id": "tax number"}
@@ -71,9 +71,6 @@ def clean_form(data: dict) -> dict:
         raise CaseError(f"Unknown fields: {', '.join(sorted(unknown))}")
     form = {}
     for name, value in data.items():
-        if name == "no_business_proof":
-            form[name] = value is True
-            continue
         if not isinstance(value, (str, type(None))):
             raise CaseError(f"{name} must be text")
         value = (value or "").strip()
@@ -93,7 +90,7 @@ class Cases:
     # ---------- client setup ----------
 
     def current_setup(self) -> FormSetup:
-        with self.db.open() as db:
+        with self.db.read() as db:
             row = as_dict(db.execute("SELECT data FROM setups ORDER BY id DESC LIMIT 1").fetchone())
         return FormSetup(**row["data"]) if row else PRESETS["standard"]
 
@@ -177,34 +174,44 @@ class Cases:
             if reviewing:  # kept for the approver; the agent decides nothing now
                 update(db, "cases", case_id, updated_at=stamp())
                 return False
+            fixes = {f["slot"] for f in files} - {SUPPORTING}
             # A new file or correction is checked afresh; what they insisted on before no longer applies to it.
-            kept = [i for i in case["insisted"] if not replaced(i, {f["slot"] for f in files}, bool(different))]
+            kept = [i for i in case["insisted"] if not replaced(i, fixes, bool(different))]
             update(db, "cases", case_id, form=case["form"] | changes, status=CHECKING,
                    insisted=list(dict.fromkeys(kept + insist)),
                    form_scanned=0 if different else case["form_scanned"], replies=case["replies"] + 1,
-                   pending_reply="changes" if (changes or files) else "insist" if insist else "message", updated_at=stamp())
+                   pending_reply="changes" if changes or fixes else "insist" if insist else "message" if text else "extra",
+                   updated_at=stamp())
         return True
 
     def answer_during_review(self, case_id: int):
-        """Reply to what the vendor wrote while a person has the case. Never touches the decision."""
+        """Reply to what the vendor sent while a person has the case. Never touches the decision."""
+        with self.db.read() as db:
+            case = self._case(db, case_id)
+        self._read_uploads(case)  # so the approver sees what a new file is; if the AI is down, it stays unread
         with self.db.open() as db:
+            flagged = len(self._case(db, case_id)["instructions_in"]) > len(case["instructions_in"])
+            if flagged:  # shown to the approver beside the file it came with
+                db.execute("UPDATE messages SET pressure = 1 WHERE id = (SELECT MAX(id) FROM messages WHERE case_id = ? "
+                           "AND sender = 'vendor' AND text LIKE 'Sent %')", [case_id])
             unread = db.execute("SELECT id, text FROM messages WHERE case_id = ? AND sender = 'vendor' "
                                 "AND read_by_agent = 0 ORDER BY id", [case_id]).fetchall()
             for m in unread:  # claimed here, so two quick messages don't get two answers each
                 update(db, "messages", m["id"], read_by_agent=1)
-        said, flagged = "", False
+        said, pushed = "", False
         if unread:
             try:
                 reply = self.ai.answer_during_review("\n".join(m["text"] for m in unread))
-                said, flagged = safe_response(reply.answer), reply.instructions
+                said, pushed = safe_response(reply.answer), reply.instructions
             except AIUnavailable:
                 pass
         with self.db.open() as db:
-            if flagged:
+            if pushed:
                 self._flag(db, case_id, "a message")
-                self._log(db, case_id, "agent", "note", "The vendor tried to influence the decision")
                 for m in unread:
                     update(db, "messages", m["id"], pressure=1)
+            if pushed or flagged:
+                self._log(db, case_id, "agent", "note", "The vendor tried to influence the decision")
                 said = FIRM
             if self._case(db, case_id)["status"] != UNDER_REVIEW:
                 return  # decided in the meantime
@@ -215,7 +222,7 @@ class Cases:
 
     def vendor_view(self, vendor: dict, case_id: int | None = None) -> dict | None:
         """Only what a vendor may know: no findings, no reasons for a review."""
-        with self.db.open() as db:
+        with self.db.read() as db:
             if case_id is None:
                 row = db.execute("SELECT id FROM cases WHERE vendor_id = ? AND space = ? ORDER BY id DESC LIMIT 1",
                                  [vendor["id"], vendor.get("space", "")]).fetchone()
@@ -226,7 +233,7 @@ class Cases:
             messages = db.execute("SELECT sender, text, created_at FROM messages WHERE case_id = ? ORDER BY id",
                                   [case_id]).fetchall()
             can_insist = self._can_insist(db, case)
-            files = db.execute("SELECT slot, filename, created_at FROM uploads WHERE case_id = ? ORDER BY id",
+            files = db.execute("SELECT id, slot, filename, created_at FROM uploads WHERE case_id = ? ORDER BY id",
                                [case_id]).fetchall()
             steps = self._steps(db, case) if case["status"] in BUSY else []
         return {
@@ -235,13 +242,23 @@ class Cases:
             "can_insist": can_insist,
             "can_reply": case["status"] in (WAITING, UNDER_REVIEW),
             "can_edit": case["status"] == WAITING,
-            "busy": case["status"] in BUSY, "busy_for": self._busy_for(case, messages), "steps": steps, "finished": case["status"] in (APPROVED, REJECTED, CLOSED),
+            "busy": case["status"] in BUSY, "busy_for": self._busy_for(case, messages), "steps": steps,
             "can_apply_again": case["status"] in (REJECTED, CLOSED),
-            "custom": [{k: c[k] for k in ("id", "label", "rule", "required")} for c in case["setup"]["custom"]],
+            "custom": [{k: c[k] for k in ("id", "label")} for c in case["setup"]["custom"]],
             "business_proof": case["setup"]["business_proof"],
             "messages": [dict(m) | {"sender": "you" if m["sender"] == "vendor" else "us"} for m in messages],
             "files": [dict(f) for f in files],
         }
+
+    def own_file(self, vendor: dict, upload_id: int) -> str:
+        """Where a file this vendor sent is stored. Anyone else's answers like one that doesn't exist."""
+        with self.db.read() as db:
+            row = db.execute("SELECT path FROM uploads JOIN cases ON cases.id = uploads.case_id "
+                             "WHERE uploads.id = ? AND cases.vendor_id = ? AND cases.space = ?",
+                             [upload_id, vendor["id"], vendor.get("space", "")]).fetchone()
+        if not row or not Path(row["path"]).is_file():
+            raise NotFound("Not found")
+        return row["path"]
 
     def _steps(self, db, case) -> list[dict]:
         """How far the check has come, for the vendor. It says that a step is finished, never how it went."""
@@ -323,7 +340,7 @@ class Cases:
 
     def unfinished(self) -> list[int]:
         """Cases that were being checked when the server stopped."""
-        with self.db.open() as db:
+        with self.db.read() as db:
             return [r["id"] for r in db.execute("SELECT id FROM cases WHERE status IN (?, ?)", BUSY)]
 
     def _run_once(self, case_id: int, tries_left: bool) -> str:
@@ -369,8 +386,9 @@ class Cases:
     def _conclude(self, db, case, run_id, findings: list[Finding], checks, linked, tries_left) -> str:
         attempts = dict(case["attempts"])
         errors = any(f.status == ERROR for f in findings)
-        if case["pending_reply"] and not (errors and tries_left):
+        if case["pending_reply"] not in (None, "extra") and not (errors and tries_left):
             # A try counts only against an issue we had asked about and that is still wrong.
+            # A supporting document by itself isn't a try.
             still_open = {f.issue for f in findings if f.status == VENDOR}
             for issue in still_open & set(case["open_issues"]):
                 attempts[issue] = attempts.get(issue, 0) + 1
@@ -421,6 +439,8 @@ class Cases:
         elif case["pending_reply"] == "message":
             start = safe_response(case["response"]) or \
                 "Thank you for your message. It doesn't settle this on its own, so we still need the following."
+        elif case["pending_reply"] == "extra":
+            start = "Thank you. We've added that to your application, and we still need the following."
         elif case["pending_reply"] == "changes":
             still = {f.issue for f in findings if f.status == VENDOR}
             settled = len(set(case["open_issues"]) - still)
@@ -443,16 +463,22 @@ class Cases:
             return []
 
         def read(upload) -> bool:
+            extra, twice = upload["slot"] == SUPPORTING, False
             try:
-                docs = self.ai.read_documents(upload["path"], upload["filename"], custom)
+                docs = ([self.ai.describe_document(upload["path"])] if extra
+                        else self.ai.read_documents(upload["path"], upload["filename"], custom))
             except AIUnavailable:
                 return False
-            docs, twice = self._second_look(case, upload, docs, custom)
+            if extra:
+                docs[0].fields["about"] = safe_about(docs[0])
+            else:
+                docs, twice = self._second_look(case, upload, docs, custom)
             flagged = any(d.instructions for d in docs)
             with self.db.open() as db:
                 update(db, "uploads", upload["id"], docs=[asdict(d) for d in docs], read_twice=int(twice))
                 kinds = " and ".join(READABLE.get(d.type, "a document you asked for") for d in docs)
-                self._log(db, case["id"], "agent", "reading", f"Read {upload['filename']}: found {kinds}")
+                self._log(db, case["id"], "agent", "reading", f"Read {upload['filename']}, a supporting document"
+                          if extra else f"Read {upload['filename']}: found {kinds}")
                 if twice:
                     self._log(db, case["id"], "agent", "reading",
                               f"Read {upload['filename']} a second time to be sure")
@@ -633,7 +659,7 @@ class Cases:
     def _names(db, space: str) -> dict[int, str]:
         """What to call each case in a list. Two with the same name also show their state."""
         rows = {r["id"]: as_dict(r)["form"] for r in db.execute("SELECT * FROM cases WHERE space = ?", [space])}
-        plain = {i: f.get("business_name") or f"Case {i}" for i, f in rows.items()}
+        plain = {i: called(i, f) for i, f in rows.items()}
         same = Counter(n.casefold() for n in plain.values())
         return {i: f"{n} ({rows[i]['state']})" if same[n.casefold()] > 1 and rows[i].get("state") else n
                 for i, n in plain.items()}
@@ -648,19 +674,19 @@ class Cases:
                     "same_id": bool(set(case["ids"]) & set(other["ids"]))}
             if any(same.values()):
                 out.append(same | {"id": other["id"], "status": other["status"], "own": other["vendor_id"] == case["vendor_id"],
-                                   "name": other["form"].get("business_name") or f"Case {other['id']}",
+                                   "name": called(other["id"], other["form"]),
                                    "state": other["form"].get("state") or ""})
         return out
 
     def check_space(self, case_id: int, space: str):
         """Someone else's case answers exactly like one that doesn't exist."""
-        with self.db.open() as db:
+        with self.db.read() as db:
             if self._case(db, case_id)["space"] != space:
                 raise NotFound("Not found")
 
     def dashboard(self, space: str = "") -> dict:
         groups = {"needs_attention": [], "approved": [], "in_progress": [], "finished": []}
-        with self.db.open() as db:
+        with self.db.read() as db:
             names = self._names(db, space)
             for row in db.execute("SELECT * FROM cases WHERE space = ? ORDER BY updated_at DESC", [space]).fetchall():
                 case = as_dict(row)
@@ -668,10 +694,8 @@ class Cases:
                 last = self._last_run(db, case["id"])
                 item = {
                     "id": case["id"], "name": names[case["id"]], "status": case["status"],
-                    "silent": silent, "updated_at": case["updated_at"], "decided_by": case["decided_by"],
-                    "why": [f"No reply for {self.settings.silent_days} days"] if silent
-                    else (last["reasons"] if last else []),
-                    "short": short_reason(case, last, silent), "created_at": case["created_at"],
+                    "updated_at": case["updated_at"], "decided_by": case["decided_by"],
+                    "short": short_reason(case, last, silent),
                     "pressure": case["status"] == UNDER_REVIEW and db.execute(
                         "SELECT 1 FROM messages WHERE case_id = ? AND pressure = 1 LIMIT 1", [case["id"]]).fetchone() is not None,
                     "new_message": case["status"] == UNDER_REVIEW and self._unseen(db, case),
@@ -686,54 +710,71 @@ class Cases:
                     groups["in_progress"].append(item)
         return groups
 
+    def history(self, space: str = "") -> dict:
+        """Every run for every vendor, for the dashboard."""
+        with self.db.read() as db:
+            names, vendors = self._names(db, space), []
+            for case in map(as_dict, db.execute("SELECT * FROM cases WHERE space = ? ORDER BY updated_at DESC", [space])):
+                rows = {t: [as_dict(r) for r in db.execute(f"SELECT * FROM {t} WHERE case_id = ? ORDER BY id", [case["id"]])]
+                        for t in ("runs", "events")}
+                vendors.append({"id": case["id"], "name": names[case["id"]], "status": case["status"],
+                                "decided_by": case["decided_by"], "steps": steps(rows["runs"], rows["events"])})
+        vendors.sort(key=lambda v: v["status"] not in BUSY)  # what is happening now comes first
+        return {"summary": summary(vendors), "vendors": vendors}
+
     def full_view(self, case_id: int, can_act: bool) -> dict:
-        with self.db.open() as db:
+        with self.db.read() as db:
             case = self._case(db, case_id)
-            runs = [as_dict(r) for r in db.execute("SELECT * FROM runs WHERE case_id = ? ORDER BY id", [case_id])]
             last = self._last_run(db, case_id)
-            uploads = [{k: u[k] for k in ("id", "batch", "slot", "filename", "docs", "created_at")}
+            uploads = [{k: u[k] for k in ("id", "slot", "filename", "docs", "created_at")}
                        for u in self._uploads(db, case_id)]
             messages = [dict(m) for m in db.execute(
                 "SELECT sender, text, pressure, created_at FROM messages WHERE case_id = ? ORDER BY id", [case_id])]
             emails = [dict(e) for e in db.execute(
                 "SELECT milestone, subject, body, status, error, created_at FROM emails WHERE case_id = ? ORDER BY id",
                 [case_id])]
-            if can_act:  # an approver opened it; an admin looking doesn't count
-                newest = db.execute("SELECT MAX(id) FROM messages WHERE case_id = ?", [case_id]).fetchone()[0]
-                update(db, "cases", case_id, message_seen=newest or 0)
-            others = {i: self._case(db, i)["form"].get("business_name") or f"Case {i}" for i in case["linked"]
+            newest = db.execute("SELECT MAX(id) FROM messages WHERE case_id = ?", [case_id]).fetchone()[0] or 0
+            others = {i: called(i, self._case(db, i)["form"]) for i in case["linked"]
                       if db.execute("SELECT 1 FROM cases WHERE id = ?", [i]).fetchone()}
             related = self._related(db, case)
+        if can_act and newest > case["message_seen"]:  # an approver opened it; an admin looking doesn't count
+            with self.db.open() as db:
+                update(db, "cases", case_id, message_seen=newest)
         lead, story = lead_problem(case, last), tell(case, last, others)
-        shown = ("id", "status", "form", "setup", "asks", "decided_by", "attempts", "questions", "replies", "linked",
-                 "waiting_since", "created_at", "updated_at")
-        return {k: case[k] for k in shown} | {
-            "story": story, "answers": answers(last, lead, bool(story["feature"]), (story["feature"] or {}).get("kind") == "list", related), "document": document_for(lead, uploads),
-            "linked_names": others, "busy": case["status"] in BUSY,
-            "silent": self._is_silent(case), "actions": self._actions(case) if can_act else [],
-            "failed_checks": open_problems(last), "runs": runs, "uploads": uploads, "messages": messages,
-            "emails": emails, "private": bool(case["space"]), "email_on": bool(self.mailer), "suggested": suggested_ask(case, last), "simulated": getattr(self.lookups, "simulated", False)}
+        listed_already = (story["feature"] or {}).get("kind") == "list"
+        return {k: case[k] for k in ("id", "status", "form", "asks", "decided_by", "updated_at")} | {
+            "story": story, "answers": answers(last, lead, bool(story["feature"]), listed_already, related),
+            "document": document_for(lead, uploads), "busy": case["status"] in BUSY, "silent": self._is_silent(case),
+            "actions": self._actions(case) if can_act else [], "failed_checks": open_problems(last),
+            "suggested": suggested_ask(case, last), "uploads": uploads, "messages": messages, "emails": emails,
+            "email_on": bool(self.mailer), "simulated": getattr(self.lookups, "simulated", False)}
 
     def compare(self, space: str = "") -> list[dict]:
-        """The agent beside a rules-only system, on every case we have."""
-        with self.db.open() as db:
+        """Arka beside a rules-only system, on every case we have."""
+        with self.db.read() as db:
             cases = [as_dict(r) for r in db.execute("SELECT * FROM cases WHERE space = ? ORDER BY id", [space])]
-            lasts = {c["id"]: self._last_run(db, c["id"]) for c in cases}
+            runs = {c["id"]: [] for c in cases}
+            for run in map(as_dict, db.execute(
+                    "SELECT * FROM runs WHERE case_id IN (SELECT id FROM cases WHERE space = ?) "
+                    "AND finished_at IS NOT NULL AND rule != 'question' ORDER BY id", [space])):
+                runs[run["case_id"]].append(run)
             names = self._names(db, space)
         out, accounts = [], {}
         for case in cases:
             result, why = judge(case["form"], self.lookups, accounts)
             if case["account"]:
                 accounts.setdefault(case["account"], case["pan"])
+            busy, last = case["status"] in BUSY, (runs[case["id"]] or [None])[-1]
             out.append({"id": case["id"], "name": names[case["id"]], "rules": result,
-                        "rules_why": why, "short": short_reason(case, lasts[case["id"]]),
-                        # what the agent said, even if an approver decided differently later
-                        "agent": case["status"] if case["status"] in BUSY else (lasts[case["id"]] or case)["status"]})
+                        "rules_why": why, "short": short_reason(case, last),
+                        "better": "" if busy else better(case, runs[case["id"]], result, why),
+                        # what Arka said, even if an approver decided differently later
+                        "agent": case["status"] if busy else (last or case)["status"]})
         return out[::-1]
 
     def events(self, case_id: int, after: int = 0) -> list[dict]:
         """The live run view asks for this every second."""
-        with self.db.open() as db:
+        with self.db.read() as db:
             self._case(db, case_id)
             return [as_dict(e) for e in db.execute(
                 "SELECT * FROM events WHERE case_id = ? AND id > ? ORDER BY id", [case_id, after])]
@@ -802,8 +843,7 @@ class Cases:
 
     def _email(self, db, case, milestone, reasons: list[str]):
         """Saved with the decision; send_emails() posts it afterwards."""
-        name = case["form"].get("business_name") or f"Case {case['id']}"
-        name = " ".join(name.split())  # no line breaks in a subject
+        name = " ".join(called(case["id"], case["form"]).split())  # no line breaks in a subject
         subject = {APPROVED: f"{name} is clear to proceed", UNDER_REVIEW: f"{name} needs your decision",
                    REJECTED: f"{name} was rejected", ON_HOLD: f"{name} is on hold"}[milestone]
         opening = {APPROVED: "This vendor is approved. You can go ahead with them.",
@@ -817,6 +857,10 @@ class Cases:
             lines += ["", "Prototype: registry and bank answers are simulated."]
         insert(db, "emails", case_id=case["id"], milestone=milestone, subject=subject, body="\n".join(lines),
                created_at=stamp(), status="private" if case["space"] else "waiting")
+
+
+def called(case_id: int, form: dict) -> str:
+    return form.get("business_name") or f"Case {case_id}"
 
 
 def doubts_in(docs: list[Doc], form: dict) -> int:
@@ -869,13 +913,28 @@ def safe_response(text: str) -> str:
     return "" if len(text) > 350 or NOT_ALLOWED.search(text) else text
 
 
+# A description that vouches for a document would make a forged one look better.
+VOUCHES = re.compile(r"genuine|authentic|verif|valid|legit|approv|trust|correct|proves|https?:|www\.", re.IGNORECASE)
+
+
+def safe_about(doc: Doc) -> str:
+    """The AI's one line about a supporting document, or nothing if it says more than what it looks like."""
+    about = doc.fields.get("about") or ""
+    about = re.sub(r"\ban official (?=[^aeiou])", "a ", about, flags=re.IGNORECASE)  # it likes this word, and can't know
+    about = re.sub(r"\bofficial ", "", about, flags=re.IGNORECASE)
+    return "" if doc.instructions or len(about) > 140 or VOUCHES.search(about) else about
+
+
 def current_documents(uploads: list[dict]) -> list[Doc]:
     """A newer upload replaces older documents of the same type.
 
     Documents sent together all count, so a second cheque can't hide behind the first.
+    Supporting documents never count.
     """
     newest: dict[str, tuple[int, list[Doc]]] = {}
     for upload in uploads:
+        if upload["slot"] == SUPPORTING:
+            continue
         for raw in upload["docs"] or []:
             doc = Doc(**raw)
             kind = "bank_proof" if doc.type in ("cheque", "bank_letter") else doc.type
@@ -891,6 +950,5 @@ def open_problems(run: dict | None) -> list[dict]:
     """What the approver must be warned about before approving."""
     if not run:
         return [{"issue": "", "text": "No checks have finished"}]
-    fine = ("pass", "cleared", "not_applicable", "info")
     return [{"issue": f["issue"], "text": f["text"], "status": f["status"]}
-            for f in run["findings"] if f["status"] not in fine]
+            for f in run["findings"] if f["status"] not in FINE]

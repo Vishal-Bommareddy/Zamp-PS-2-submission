@@ -1,7 +1,10 @@
 """Refuse bad uploads before anything else sees them."""
 import io
 import secrets
+import subprocess
+import sys
 import warnings
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock
 
@@ -11,6 +14,7 @@ from pypdf import PdfReader
 MAX_PAGES = 20
 Image.MAX_IMAGE_PIXELS = 50_000_000
 ONE_PHOTO = Lock()  # opening a huge photo takes about 200 MB, so they wait their turn
+ONE_PAGE = Lock()
 
 
 class FileError(Exception):
@@ -59,3 +63,18 @@ def store_file(folder: Path, content: bytes, ending: str) -> Path:
     path = folder / f"{secrets.token_hex(16)}{ending}"
     path.write_bytes(content)
     return path
+
+
+@lru_cache(maxsize=64)
+def _draw(path: str) -> bytes:
+    with ONE_PAGE:
+        return subprocess.run([sys.executable, "-m", "app.preview", path], cwd=Path(__file__).resolve().parent.parent,
+                              capture_output=True, timeout=15, check=True).stdout
+
+
+def first_page(path: str) -> bytes | None:
+    """A picture of a PDF's first page, or None if it can't be drawn. The stored file never changes."""
+    try:
+        return _draw(path)
+    except (subprocess.SubprocessError, OSError):
+        return None

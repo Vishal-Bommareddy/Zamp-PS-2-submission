@@ -5,6 +5,7 @@ pydantic
 python-dotenv
 google-genai
 pypdf
+pypdfium2
 pillow
 reportlab
 pytest

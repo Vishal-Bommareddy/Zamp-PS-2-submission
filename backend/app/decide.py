@@ -1,7 +1,7 @@
 """Turn findings into one result. This is the whole policy, in order. No AI."""
 from dataclasses import dataclass, field
 
-from .checks import CLEARED, ERROR, INFO, NOT_APPLICABLE, PASS, REJECT, REVIEW, VENDOR, Finding
+from .checks import CLEARED, ERROR, FINE, REJECT, REVIEW, VENDOR, Finding
 
 APPROVED, WAITING, UNDER_REVIEW = "approved", "waiting", "review"
 RETRYING, REJECTED = "retrying", "rejected"
@@ -49,8 +49,7 @@ def decide(findings: list[Finding], *, tries_left: bool, attempts: dict[str, int
     if waiting:
         return Decision(WAITING, "R4", waiting)
 
-    fine = {PASS, CLEARED, NOT_APPLICABLE, INFO}
-    unfinished = [f for f in findings if f.status not in fine]
+    unfinished = [f for f in findings if f.status not in FINE]
     if unfinished or not findings:
         return Decision(UNDER_REVIEW, "R3", [f"Not checked: {f.text}" for f in unfinished] or ["Nothing ran"])
     return Decision(APPROVED, "R5", [f.text for f in having(CLEARED)] or ["Every check passed"])

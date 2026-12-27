@@ -21,7 +21,7 @@ export const setTitle = name => { document.title = name ? `${name} · Arka` : "A
 
 // ---------- talking to the server ----------
 // `lost` means the answer never came from Arka itself: the connection dropped, or something on the way replied instead.
-export class ApiError extends Error { constructor(message, status, lost = false) { super(message); this.status = status; this.lost = lost; } }
+class ApiError extends Error { constructor(message, status, lost = false) { super(message); this.status = status; this.lost = lost; } }
 
 export async function api(path, body, method, again = true) {
   const form = body instanceof FormData, reading = body === undefined && !method;
@@ -81,7 +81,11 @@ export async function show() {
   for (const [pattern, page] of routes) {
     const match = location.pathname.match(pattern);
     if (!match) continue;
-    try { await page(...match.slice(1)); if (mine === visit) window.scrollTo(0, 0); }
+    try {
+      await page(...match.slice(1));
+      const place = location.hash && document.getElementById(location.hash.slice(1));  // a link to one run in a log
+      if (mine === visit) place ? place.scrollIntoView({ block: "center" }) : window.scrollTo(0, 0);
+    }
     catch (error) { if (mine === visit) failed(error); }
     return;
   }
@@ -164,5 +168,6 @@ export function when(stamp) {
 }
 export const lowerFirst = t => /^.[A-Z]/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);  // keeps "LED lights"
 export const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+export const person = uid => uid === "agent" ? "Arka" : uid;  // who decided
 export const RESULT = { checking: "Checking", retrying: "Checking", waiting: "Waiting on vendor", review: "Needs you",
   approved: "Approved", rejected: "Rejected", closed: "Closed" };

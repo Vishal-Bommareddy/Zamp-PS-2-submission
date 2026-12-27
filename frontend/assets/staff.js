@@ -1,9 +1,9 @@
 // Screens for the approver. Admin sees the same cases without the decision box.
-import { $, $$, api, app, count, every, field, go, html, icon, logo, lowerFirst, pause, press, problem, RESULT, setTitle, stillHere, when } from "./lib.js";
+import { $, $$, api, app, count, every, field, go, html, icon, lowerFirst, pause, person, press, problem, RESULT, setTitle, stillHere, when } from "./lib.js";
 import { me } from "./main.js";
-import { item, profile, saved, toggleButton, wireSidebar } from "./sidebar.js";
+import { item, shell } from "./sidebar.js";
 
-const VIEWS = [["waiting", "Waiting on vendors", "schedule"], ["approved", "Approved", "check_circle"], ["finished", "Rejected or closed", "cancel"], ["all", "All vendors", "list_alt"]];
+const VIEWS = [["waiting", "Waiting on vendors", "schedule"], ["approved", "Approved", "check_circle"], ["finished", "Rejected or closed", "cancel"]];
 let board = null;
 
 function sort(data) {
@@ -15,11 +15,7 @@ function sort(data) {
 // The frame around every staff page: who needs you, and where else you can go.
 export async function frame(current, content, side = "") {
   const here = stillHere(), admin = me.role === "admin";
-  app.innerHTML = html`<div class="app ${side ? "with-aside" : ""}" data-nav="${saved()}"><nav class="side" aria-label="Vendors"><div class="rail">
-      <div class="top"><a class="brand" href="/" data-link>${logo}</a>${toggleButton()}</div>
-      <div class="menu"><div class="links"></div></div>${profile()}</div></nav>
-    <main>${content}</main>${side ? html`<aside>${side}</aside>` : ""}</div>`;
-  wireSidebar();
+  shell("", content, { side, label: "Vendors" });
   let drawn = "";
   const draw = () => {
     const needs = board?.needs, queue = needs && [...board.busy, ...needs];
@@ -28,7 +24,8 @@ export async function frame(current, content, side = "") {
         <span class="slot">${needs ? html`<b class="tally">${needs.length}</b>` : ""}</span><span class="text">${needs ? `${needs.length === 1 ? "vendor needs" : "vendors need"} you` : ""}</span></a>
       <div class="queue"><div>${queue?.map(c => html`<a href="/case/${c.id}${["checking", "retrying"].includes(c.status) ? "/live" : ""}" data-link ${current === c.id ? html`aria-current="page"` : ""}>
           <strong>${c.name}</strong><small>${c.short}</small>${c.pressure ? html`<small class="fresh">Tried to influence the decision</small>` : ""}${c.new_message ? html`<small class="fresh">New message</small>` : ""}</a>`)}</div></div>
-      <div class="views">${VIEWS.map(([key, label, name]) => item(`/vendors/${key}`, name, label, { count: board && key !== "all" ? board[key].length : "", current: current === key }))}
+      <div class="views">${item("/dashboard", "list_alt", "Dashboard", { current: current === "dashboard" })}
+        ${VIEWS.map(([key, label, name]) => item(`/vendors/${key}`, name, label, { count: board ? board[key].length : "", current: current === key }))}
         ${item("/compare", "compare_arrows", "Arka's impact", { current: current === "compare" })}</div>
       <div class="views">${admin ? item("/setup", "tune", "What we ask for", { current: current === "setup" }) : ""}
         ${item("/people", admin ? "group" : "person_add", admin ? "Accounts" : "Add a vendor", { current: current === "people" })}
@@ -59,10 +56,10 @@ export async function home() {
     const recent = approved.slice(0, 5);
     $("main").innerHTML = html`
       <h1>${needs.length ? `${count(needs.length, "vendor")} ${needs.length === 1 ? "needs" : "need"} your decision` : board.all.length ? "Nothing needs you right now" : "No vendors have applied yet"}</h1>
-      ${needs.length ? html`<div class="people">${needs.map(c => html`<a href="/case/${c.id}" data-link><strong>${c.name}</strong><span>${c.short}${c.pressure ? html`<b class="fresh">Tried to influence the decision</b>` : ""}${c.new_message ? html`<b class="fresh">New message</b>` : ""}</span><time>${when(c.updated_at)}</time></a>`)}</div>`
+      <div class="${needs.length && (busy.length || recent.length) ? "home" : ""}">${needs.length ? html`<div class="people">${needs.map(c => html`<a href="/case/${c.id}" data-link><strong>${c.name}</strong><span>${c.short}${c.pressure ? html`<b class="fresh">Tried to influence the decision</b>` : ""}${c.new_message ? html`<b class="fresh">New message</b>` : ""}</span><time>${when(c.updated_at)}</time></a>`)}</div>`
         : html`<p class="after">${board.all.length ? "Arka is handling everything else." : html`<a href="/people" data-link>Add a vendor</a> and send them their sign-in details to begin.`}</p>`}
-      ${busy.length ? html`<section><h2>Being checked now</h2><div class="people quiet">${busy.map(c => html`<a href="/case/${c.id}/live" data-link><strong>${c.name}</strong><span>Watch Arka work</span><span class="spin"></span></a>`)}</div></section>` : ""}
-      ${recent.length ? html`<section><h2>Recently approved</h2><div class="people quiet">${recent.map(c => html`<a href="/case/${c.id}" data-link><strong>${c.name}</strong><span>${c.decided_by === "agent" ? "By Arka" : `By ${c.decided_by}`}</span><time>${when(c.updated_at)}</time></a>`)}</div></section>` : ""}`;
+      <div class="also">${busy.length ? html`<section><h2>Being checked now</h2><div class="people quiet">${busy.map(c => html`<a href="/case/${c.id}/live" data-link><strong>${c.name}</strong><span>Watch Arka work</span><span class="spin"></span></a>`)}</div></section>` : ""}
+      ${recent.length ? html`<section><h2>Recently approved</h2><div class="people quiet">${recent.map(c => html`<a href="/case/${c.id}" data-link><strong>${c.name}</strong><span>By ${person(c.decided_by)}</span><time>${when(c.updated_at)}</time></a>`)}</div></section>` : ""}</div></div>`;
   };
   draw();
   every(5000, () => here() && draw());
@@ -70,37 +67,81 @@ export async function home() {
 
 // ---------- lists ----------
 export async function list(view) {
-  const title = { waiting: "Waiting on vendors", approved: "Approved vendors", finished: "Rejected or closed", all: "All vendors" }[view];
+  const title = { waiting: "Waiting on vendors", approved: "Approved vendors", finished: "Rejected or closed" }[view];
   setTitle(title);
   const here = await frame(view, html`<div class="bones">${bones}</div>`);
   if (!here()) return;
   const rows = board[view];
-  $("main").innerHTML = html`<h1>${title}</h1>${view === "all" && rows.length ? html`<form class="filters">${field("find", "Find a vendor", { hint: "Name" })}<label class="field"><span>Result</span><select name="result"><option value="">All results</option>${[...new Set(rows.map(r => RESULT[r.status]))].map(r => html`<option>${r}</option>`)}</select></label></form>` : ""}${rows.length ? html`<table class="table"><thead><tr><th>Vendor</th><th>Result</th><th>Why</th><th>Decided by</th><th>Updated</th></tr></thead>
-    <tbody>${rows.map(c => html`<tr data-row="${c.name.toLowerCase()}" data-result="${RESULT[c.status]}"><td><a href="/case/${c.id}" data-link>${c.name}</a></td><td>${RESULT[c.status]}</td><td>${c.short}</td>
-      <td>${c.decided_by ? c.decided_by === "agent" ? "Arka" : c.decided_by : ""}</td><td class="date">${when(c.updated_at)}</td></tr>`)}</tbody></table><p class="after" id="nobody" hidden>No vendor matches that.</p>`
-    : html`<p class="after">${view === "approved" ? "Approved vendors will appear here." : view === "waiting" ? "No vendor owes us anything right now." : view === "finished" ? "No vendor has been rejected or closed." : "Vendors appear here as soon as they apply."}</p>`}`;
-  const form = $(".filters"); if (!form) return;
-  form.onsubmit = e => e.preventDefault();
-  form.oninput = () => {
+  $("main").innerHTML = html`<h1>${title}</h1>${rows.length ? html`<table class="table"><thead><tr><th>Vendor</th><th>Result</th><th>Why</th><th>Decided by</th><th>Updated</th></tr></thead>
+    <tbody>${rows.map(c => html`<tr><td><a href="/case/${c.id}" data-link>${c.name}</a></td><td>${RESULT[c.status]}</td><td>${c.short}</td>
+      <td>${person(c.decided_by)}</td><td class="date">${when(c.updated_at)}</td></tr>`)}</tbody></table>`
+    : html`<p class="after">${{ approved: "Approved vendors will appear here.", waiting: "No vendor owes us anything right now.", finished: "No vendor has been rejected or closed." }[view]}</p>`}`;
+}
+
+// ---------- the dashboard: every run, and what Arka did ----------
+const took = s => s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+
+function overview(s) {
+  const now = [s.needs && `${s.needs} ${s.needs === 1 ? "needs" : "need"} a decision`, s.waiting && `${s.waiting} ${s.waiting === 1 ? "is" : "are"} waiting on the vendor`,
+    s.by_person && `${s.by_person} ${s.by_person === 1 ? "was" : "were"} decided by a person`, s.busy && `${s.busy} ${s.busy === 1 ? "is" : "are"} being checked now`].filter(Boolean);
+  return html`<h1>${!s.vendors ? "No vendors have applied yet" : s.alone ? `Arka finished ${s.alone} of ${count(s.vendors, "vendor")} without a person` : `Arka has checked ${count(s.vendors, "vendor")}`}</h1>
+    <p class="after">${!s.vendors ? "Every check will be listed here." : html`${count(s.runs, "run")}${s.runs ? `, usually about ${s.typical < 60 ? count(Math.max(1, Math.round(s.typical)), "second") : took(s.typical)} each` : ""}. ${now.length ? `${now.length > 1 ? `${now.slice(0, -1).join(", ")} and ${now.at(-1)}` : now[0]}.` : ""}${s.overruled ? ` A person went against Arka ${s.overruled === 1 ? "once" : `${s.overruled} times`}.` : ""}`}</p>`;
+}
+
+function runsOf(v) {
+  const busy = ["checking", "retrying"].includes(v.status), rows = v.steps.length + busy;
+  const name = html`<th scope="rowgroup" rowspan="${rows || 1}"><a href="/case/${v.id}" data-link>${v.name}</a><small>${RESULT[v.status]}</small></th>`;
+  const cells = [busy ? html`<td>${v.steps.length ? "Vendor replied" : "New application"}</td><td><a href="/case/${v.id}/live" data-link>Watch Arka work</a></td><td><span class="spin"></span></td><td class="date">Now</td>` : null,
+    ...v.steps.map(s => html`<td>${s.run ? s.why : `Decided by ${s.who}`}</td><td>${s.run ? html`<a href="/case/${v.id}/live#run-${s.run}" data-link>${s.did}</a>` : s.did}${s.overruled ? html`<b class="fresh">Went against Arka</b>` : ""}</td><td class="date">${s.run ? took(s.seconds) : ""}</td><td class="date">${when(s.at)}</td>`)].filter(Boolean);
+  return html`<tbody data-row="${v.name.toLowerCase()}" data-result="${RESULT[v.status]}">${(cells.length ? cells : [html`<td colspan="4"></td>`]).map((c, i) => html`<tr>${i ? "" : name}${c}</tr>`)}</tbody>`;
+}
+
+export async function dashboard() {
+  setTitle("Dashboard");
+  const here = await frame("dashboard", html`<div class="bones">${bones}</div>`);
+  let data = await api("history");
+  if (!here()) return;
+  const results = () => [...new Set(data.vendors.map(v => RESULT[v.status]))];
+  $("main").innerHTML = html`<div id="overview">${overview(data.summary)}</div>${data.vendors.length ? html`<form class="filters">${field("find", "Find a vendor", { hint: "Name" })}<label class="field"><span>Result</span><select name="result"><option value="">All results</option>${results().map(r => html`<option>${r}</option>`)}</select></label></form>
+    <table class="table runs"><thead><tr><th>Vendor</th><th>Why it ran</th><th>What Arka did</th><th>Time</th><th>When</th></tr></thead>${data.vendors.map(runsOf)}</table><p class="after" id="nobody" hidden>No vendor matches that.</p>` : ""}`;
+  const form = $(".filters");
+  const filter = () => {
     const name = form.find.value.trim().toLowerCase(), result = form.result.value, all = $$("[data-row]");
     all.forEach(r => { r.hidden = !r.dataset.row.includes(name) || !!result && r.dataset.result !== result; });
     $("#nobody").hidden = all.some(r => !r.hidden);
   };
+  if (form) { form.onsubmit = e => e.preventDefault(); form.oninput = filter; }
+  // New runs appear by themselves. What you're searching for stays.
+  every(5000, async () => {
+    const fresh = await api("history").catch(() => null);
+    if (!fresh || !here() || JSON.stringify(fresh) === JSON.stringify(data)) return;
+    if (!form) return go("/dashboard", true);
+    data = fresh;
+    const at = $(".runs").contains(document.activeElement) && document.activeElement.getAttribute("href");
+    $("#overview").innerHTML = overview(data.summary);
+    $$(".runs tbody").forEach(b => b.remove());
+    $(".runs").insertAdjacentHTML("beforeend", html`${data.vendors.map(runsOf)}`);
+    const known = [...form.result.options].map(o => o.text);
+    results().filter(r => !known.includes(r)).forEach(r => form.result.add(new Option(r)));
+    filter(); if (at) $(`.runs a[href="${at}"]`)?.focus();
+  });
 }
 
-// ---------- agent vs rules only ----------
+// ---------- Arka vs rules only ----------
 const RULES = { approved: "Approved", rejected: "Rejected", stopped: "Stopped" };
 export async function compare() {
   setTitle("Impact");
   const here = await frame("compare", html`<div class="bones">${bones}</div>`);
   const rows = await api("compare");
   if (!here()) return;
-  const approved = c => c.agent === "approved", missed = rows.filter(r => r.rules === "approved" && ["review", "rejected", "waiting"].includes(r.agent)), freed = rows.filter(r => r.rules !== "approved" && approved(r));
-  $("main").innerHTML = html`<h1>${missed.length ? `Rules alone would have approved ${count(missed.length, "vendor")} Arka didn't` : freed.length ? `Arka cleared ${count(freed.length, "vendor")} that rules alone would have stopped` : "Arka and rules agree so far"}</h1>
+  // A wrong approval avoided matters most, then a genuine vendor let through, then a wrong document caught.
+  const weight = r => r.agent !== "approved" ? 0 : r.rules !== "approved" ? 1 : 2;
+  const wins = rows.filter(r => r.better).sort((a, b) => weight(a) - weight(b)), rest = rows.filter(r => !r.better);
+  const line = r => html`<tr><td><a href="/case/${r.id}" data-link>${r.name}</a></td><td><strong>${RULES[r.rules]}</strong><small>${r.rules_why}</small></td>
+    <td><strong>${r.better && r.rules === "approved" && r.agent === "approved" ? "Asked the vendor, then approved" : { review: "Sent to a person", waiting: "Asked the vendor" }[r.agent] || RESULT[r.agent]}</strong><small>${r.better || r.short}</small></td></tr>`;
+  $("main").innerHTML = html`<h1>Arka compared with rules alone</h1>
     <p class="after">The rules-only system gets the same form, registry and bank answers. It can't read documents or understand a reply.</p>
-    ${rows.length ? html`<table class="table"><thead><tr><th>Vendor</th><th>Rules only</th><th>Arka</th></tr></thead><tbody>${rows.map(r => html`<tr>
-      <td><a href="/case/${r.id}" data-link>${r.name}</a></td><td><strong>${RULES[r.rules]}</strong><small>${r.rules_why}</small></td>
-      <td><strong>${{ review: "Sent to a person", waiting: "Asked the vendor" }[r.agent] || RESULT[r.agent]}</strong><small>${r.short}</small></td></tr>`)}</tbody></table>` : html`<p class="after">Vendors appear here once they've applied.</p>`}`;
+    ${rows.length ? html`<table class="table versus"><thead><tr><th>Vendor</th><th>Rules only</th><th>Arka</th></tr></thead><tbody>${[...wins, ...rest].map(line)}</tbody></table>` : html`<p class="after">Vendors appear here once they've applied.</p>`}`;
 }
 
 // ---------- the main feature: two names, or two facts ----------
@@ -131,14 +172,14 @@ function feature(f) {
   return html`<div class="compare">${f.kind === "names" ? names(f.rows) : facts(f.rows)}</div>`;
 }
 
-const SENDER = { vendor: "vendor", agent: "agent", approver: "agent" };
-export const bubbles = (messages, mine = "agent") => messages.map(m => html`<div class="${SENDER[m.sender] === "vendor" || m.sender === "us" && mine === "you" ? "vendor" : "agent"}">
+export const bubbles = messages => messages.map(m => html`<div class="${m.sender === "vendor" ? "vendor" : "agent"}">
   <p>${m.text}</p><time>${m.sender === "approver" ? me.role === "approver" ? "You, " : "Approver, " : ""}${when(m.created_at)}</time></div>`);
 
 const TYPES = { proprietorship: "sole owner", partnership: "partnership", llp: "LLP", private_company: "private company", public_company: "public company", other: "other business type" };
 const DOCS = { gst_certificate: "GST certificate", pan_card: "PAN card", cheque: "Cancelled cheque", bank_letter: "Bank letter", shop_licence: "Shop licence" };
 const SLOTS = { gst_certificate: ["gst_certificate", "GST certificate"], pan_card: ["pan_card", "PAN card"], bank_proof: ["cheque", "bank_letter", "cheque"], shop_licence: ["shop_licence", "shop licence"] };
-const docName = u => { const s = SLOTS[u.slot], t = u.docs?.length === 1 && u.docs[0].type; return plainName(u) + (s && t && !s.includes(t) ? `, sent as ${s.at(-1)}` : ""); };
+const docName = u => { if (u.slot === "supporting") return `Supporting document: ${u.filename}`; const s = SLOTS[u.slot], t = u.docs?.length === 1 && u.docs[0].type; return plainName(u) + (s && t && !s.includes(t) ? `, sent as ${s.at(-1)}` : ""); };
+const about = u => u.slot === "supporting" && u.docs?.[0]?.fields.about;  // what Arka thinks it is, never whether it's true
 const plainName = u => u.docs?.length === 1 && DOCS[u.docs[0].type] || (u.docs?.length > 1 ? "All documents" : u.filename);
 
 // Keep a name on one line: join its words with spaces that don't break.
@@ -192,17 +233,26 @@ const posted = (m, on) => m.status === "sent" ? "Sent" : m.status === "failed" ?
 function papers(c) {
   const main = c.uploads.find(u => u.id === c.document), rest = c.uploads.filter(u => u !== main);
   if (!main) return "";
-  const picture = /\.(jpe?g|png)$/i.test(main.filename);
-  return html`<div class="papers"><button type="button" class="paper" data-paper="${main.id}" aria-label="Open ${docName(main)}">${picture ? html`<img src="/api/cases/${c.id}/files/${main.id}" alt="${docName(main)}">` : html`<span class="sheet">Open ${docName(main)}</span>`}</button>
-    <ul>${[main, ...rest].map(u => html`<li><button type="button" class="link" data-paper="${u.id}">${docName(u)}</button></li>`)}</ul></div>`;
+  return html`<div class="papers"><button type="button" class="paper" data-paper="${main.id}" aria-label="Open ${docName(main)}">${picture(`/api/cases/${c.id}/files/${main.id}`, main)}</button>
+    <ul>${[main, ...rest].map(u => html`<li ${u.slot === "supporting" ? html`class="extra"` : ""}><button type="button" class="link" data-paper="${u.id}">${docName(u)}</button>${about(u) ? html`<small>Looks like ${about(u)}. Not verified.</small>` : ""}</li>`)}</ul></div>`;
 }
 
 function openPaper(c, id) {
-  const u = c.uploads.find(x => x.id === id), address = `/api/cases/${c.id}/files/${id}`;
+  const u = c.uploads.find(x => x.id === id);
+  openFile(`/api/cases/${c.id}/files/${id}`, u, docName(u));
+}
+const isPicture = file => /\.(jpe?g|png)$/i.test(file.filename);
+// The whole photo, or a PDF's first page. If it can't be drawn, a plain "Open" takes its place.
+export const picture = (address, file) => html`<img ${isPicture(file) ? "" : html`class="page"`} src="${address}?preview=1" alt="">`;
+document.addEventListener("error", e => {
+  if (!e.target.matches?.(".paper img")) return;
+  const open = document.createElement("span"); open.className = "sheet"; open.textContent = "Open"; e.target.replaceWith(open);
+}, true);
+export function openFile(address, file, name) {
   const box = document.createElement("dialog");
-  box.className = "full"; box.setAttribute("aria-label", docName(u));
-  box.innerHTML = html`${/\.pdf$/i.test(u.filename) ? html`<iframe src="${address}" title="${docName(u)}"></iframe>` : html`<img src="${address}" alt="${docName(u)}">`}
-    <form method="dialog"><p>${docName(u)}, sent ${when(u.created_at)}</p><button>Close</button></form>`;
+  box.className = "full"; box.setAttribute("aria-label", name);
+  box.innerHTML = html`${isPicture(file) ? html`<img src="${address}" alt="${name}">` : html`<iframe src="${address}" title="${name}"></iframe>`}
+    <form method="dialog"><p>${name}, sent ${when(file.created_at)}</p><button>Close</button></form>`;
   box.onclick = e => { if (e.target === box) box.close(); };
   box.onclose = () => box.remove();
   document.body.append(box); box.showModal();
@@ -216,7 +266,7 @@ const ACT = {
 
 function decision(c, who) {
   const outcome = () => {
-    const said = { approved: `Approved by ${c.decided_by === "agent" ? "Arka" : c.decided_by}`, rejected: `Rejected by ${c.decided_by === "agent" ? "Arka" : c.decided_by}`,
+    const said = { approved: `Approved by ${person(c.decided_by)}`, rejected: `Rejected by ${person(c.decided_by)}`,
       closed: `Closed by ${c.decided_by}`, waiting: `Waiting for ${who} to reply`, review: "Waiting for an approver" }[c.status];
     return html`<div class="panel outcome"><h2>${said}</h2><p>${{ waiting: "You'll see it here if they need you, or if they stay silent for a week.", review: "Admins can look at cases but not decide them." }[c.status] || when(c.updated_at)}</p>
       ${c.actions.length ? html`<button type="button" class="plain" data-step>${c.status === "waiting" ? "Decide now" : "Reopen"}</button>` : ""}</div>`;
@@ -290,7 +340,7 @@ export async function live(id) {
       if (e.kind === "decision") {
         const status = e.data.status, reasons = e.data.reasons || [], same = unchanged;
         unchanged = 0;
-        return html`${same ? html`<li class="${cls} waiting" ${slow}>${icon("check_circle", "waiting")}<span>${count(same, "other check")} unchanged</span></li>` : ""}<li class="ending ${cls}" ${slow}><h2>${e.data.rule === "question" || !ENDING[status] ? e.text : `${who} ${ENDING[status]}`}</h2><p>${reasons.slice(0, 3).join(". ")}</p><time>${when(e.created_at)}</time></li>`;
+        return html`${same ? html`<li class="${cls} waiting" ${slow}>${icon("check_circle", "waiting")}<span>${count(same, "other check")} unchanged</span></li>` : ""}<li class="ending ${cls} ${location.hash === `#run-${e.run_id}` ? "here" : ""}" id="run-${e.run_id}" ${slow}><h2>${e.data.rule === "question" || !ENDING[status] ? e.text : `${who} ${ENDING[status]}`}</h2><p>${reasons.slice(0, 3).join(". ")}</p><time>${when(e.created_at)}</time></li>`;
       }
       if (e.kind === "finding") {
         if (e.data.status === "not_applicable") return "";
@@ -302,7 +352,7 @@ export async function live(id) {
         return html`<li class="${cls} ${state}" ${slow}>${icon(name, state)}<span>${e.text}</span></li>`;
       }
       if (e.kind === "reading") return html`<li class="${cls}" ${slow}>${icon("description")}<span>${e.text}</span></li>`;
-      return html`<li class="moment ${cls}" ${slow}><strong>${e.actor === "agent" ? "Arka" : e.actor}</strong> ${e.text}<time>${when(e.created_at)}</time></li>`;
+      return html`<li class="moment ${cls}" ${slow}><strong>${person(e.actor)}</strong> ${e.text}<time>${when(e.created_at)}</time></li>`;
     });
     $(".stream").insertAdjacentHTML("beforeend", html`${steps}`);
   };

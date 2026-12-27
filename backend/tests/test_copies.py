@@ -98,7 +98,9 @@ def test_the_same_documents_from_two_visitors_are_not_duplicates(site):
         visit(site, "approver", client)
         found.append(client.get(f"/api/cases/{case_id}").json())
     for case in found:
-        assert case["linked"] == [] and not any("same" in a["detail"] and a.get("link") for a in case["answers"])
+        with site.state.cases.db.open() as db:
+            assert db.execute("SELECT linked FROM cases WHERE id = ?", [case["id"]]).fetchone()[0] == "[]"
+        assert not any("same" in a["detail"] and a.get("link") for a in case["answers"])
 
 
 def test_resetting_puts_back_only_the_samples(site):
@@ -181,7 +183,7 @@ def test_no_email_is_sent_from_a_copy(site):
         spaces = {r[0] for r in db.execute("SELECT cases.space FROM emails JOIN cases ON cases.id = case_id WHERE emails.status = 'sent'")}
     assert spaces <= {SHARED, TEMPLATE}
     case = asha.get(f"/api/cases/{min(listed(asha))}").json()
-    assert case["private"] and {e["status"] for e in case["emails"]} == {"private"}
+    assert {e["status"] for e in case["emails"]} == {"private"}
 
 
 def test_starting_again_clears_every_copy_and_brings_the_samples_back(site):
@@ -202,16 +204,6 @@ def test_a_sample_vendor_sees_only_the_shared_case(site):
     assert real(site, "orchid.labs").get("/api/vendor/case").json()["id"] in shared
 
 
-def test_the_old_shared_demo_accounts_are_closed(site):
-    accounts = site.state.accounts
-    accounts.create("demo.approver", "approver", PASSWORD)
-    with accounts.db.open() as db:
-        db.execute("UPDATE users SET demo = 1 WHERE uid = 'demo.approver'")
-    old = real(site, "demo.approver")
-    accounts.copies.prepare()
-    assert old.get("/api/cases").status_code == 401 and not accounts.exists("demo.approver")
-
-
 def test_a_copy_looks_exactly_like_the_original(site):
     boss, (asha, _) = real(site, "boss"), visit(site, "approver")
     same = ("status", "form", "story", "answers", "failed_checks", "suggested", "decided_by")
@@ -222,3 +214,18 @@ def test_a_copy_looks_exactly_like_the_original(site):
         assert [m["text"] for m in one["messages"]] == [m["text"] for m in two["messages"]]
         log = lambda c, i: [(e["kind"], e["text"], e["created_at"]) for e in c.get(f"/api/cases/{i}/events").json()]
         assert log(boss, a) == log(asha, b)
+
+
+def test_a_vendor_cannot_open_a_file_from_another_copy(site):
+    (first, _), (second, _) = visit(site, "vendor"), visit(site, "vendor")
+    send(first), send(second)
+    theirs = second.get("/api/vendor/case").json()["files"][0]["id"]
+    assert second.get(f"/api/vendor/files/{theirs}").status_code == 200
+    assert first.get(f"/api/vendor/files/{theirs}").status_code == 404
+    # A sample vendor's cases exist in every copy, but the vendor belongs to the shared one.
+    with site.state.cases.db.open() as db:
+        copied = db.execute("SELECT uploads.id FROM uploads JOIN cases ON cases.id = case_id JOIN users ON users.id = vendor_id "
+                            "WHERE users.uid = 'orchid.labs' AND cases.space NOT IN ('', 'samples')").fetchone()[0]
+    orchid = real(site, "orchid.labs")
+    shared = orchid.get("/api/vendor/case").json()["files"][0]["id"]
+    assert [orchid.get(f"/api/vendor/files/{i}").status_code for i in (shared, copied)] == [200, 404]

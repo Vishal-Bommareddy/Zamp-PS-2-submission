@@ -1,9 +1,9 @@
 // What a vendor sees: one form, then one page that says where things stand.
-import { $, $$, api, app, count, deliver, every, field, go, html, icon, logo, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
+import { $, $$, api, count, deliver, every, field, go, html, icon, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
 import { leaving } from "./guest.js";
 import { me, setMe } from "./main.js";
-import { bubbles } from "./staff.js";
-import { item, profile, saved, toggleButton, wireSidebar } from "./sidebar.js";
+import { bubbles, openFile, picture } from "./staff.js";
+import { item, shell } from "./sidebar.js";
 
 const TYPES = [["proprietorship", "Sole owner (proprietorship)"], ["partnership", "Partnership"], ["llp", "LLP"], ["private_company", "Private limited company"], ["public_company", "Public limited company"], ["other", "Something else"]];
 const SIZES = [["micro", "Micro"], ["small", "Small"], ["medium", "Medium"], ["none", "Not registered as an MSME"]];
@@ -17,7 +17,7 @@ const PROOF = {
 // ---------- what a value must look like ----------
 const code = extra => v => v.toUpperCase().replace(extra ? /[^A-Z0-9-]/g : /[^A-Z0-9]/g, "");
 // The last character of a GSTIN is worked out from the other 14, so a typing mistake shows at once.
-export function lastOfGstin(v) {
+function lastOfGstin(v) {
   const letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const total = [...v.slice(0, 14)].reduce((sum, c, i) => { const n = letters.indexOf(c) * (i % 2 ? 2 : 1); return sum + Math.floor(n / 36) + n % 36; }, 0);
   return letters[(36 - total % 36) % 36];
@@ -47,13 +47,9 @@ function watch(form) {
 }
 
 export function page(content, current = "home", side = "") {
-  app.innerHTML = html`<div class="app ${side ? "with-aside" : ""}" data-nav="${saved()}"><nav class="side" aria-label="Menu"><div class="rail">
-      <div class="top"><a class="brand" href="/" data-link>${logo}</a>${toggleButton()}</div>
-      <div class="menu"><div class="links">${item("/", "description", "Your application", { current: current === "home" })}
+  shell(html`${item("/", "description", "Your application", { current: current === "home" })}
         ${me.demo ? html`${item("/account", "key", "Sign-in details", { current: current === "account" })}
-          ${me.uid.startsWith("guest-") ? "" : html`<button type="button" class="item" data-new title="Start as a new vendor"><span class="slot">${icon("add")}</span><span class="text">Start as a new vendor</span></button>`}` : ""}</div></div>${profile()}</div></nav>
-    <main class="visitor">${content}</main>${side ? html`<aside>${side}</aside>` : ""}</div>`;
-  wireSidebar();
+          ${me.uid.startsWith("guest-") ? "" : html`<button type="button" class="item" data-new title="Start as a new vendor"><span class="slot">${icon("add")}</span><span class="text">Start as a new vendor</span></button>`}` : ""}`, content, { side, kind: "visitor" });
   const fresh = $("[data-new]"); if (fresh) fresh.onclick = () => leaving("new");
 }
 const upload = (slot, label, types = ".pdf,.jpg,.jpeg,.png") => html`<div class="field upload" data-field="file:${slot}" data-slot="${slot}"><span>${label}</span><label class="drop"><input type="file" accept="${types}"><b>Choose a file</b><em>${allowed(types)}, up to 5 MB</em></label></div>`;
@@ -81,24 +77,24 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
   const without = must.length === 1 ? `I don't have ${PROOF[must[0]].without}` : must.length ? "I don't have all of these" : "I don't have any of these";
   page(html`<h1>Apply to become a vendor</h1>
     ${me.private ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files.</p>` : ""}
-    <form novalidate>
+    <form class="rows" novalidate>
       <div class="india early">${tick("together", "All my documents are in one PDF")}<p class="explain" id="together-note">Fill in your details below, then add your PDF at the end.</p></div>
-      <section><h2>Your business</h2><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
+      <section><div class="say"><h2>Your business</h2></div><div><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
         ${field("business_type_other", "Which type", { hint: "For example, a trust or society" })}
         ${field("supplies", "What you'll supply to us", { hint: "For example, shop signboards" })}${field("email", "Contact email", { type: "email", extra: "email", hint: "name@company.com" })}
         ${select("state", "State", setup.states.map(s => [s, s]))}${select("country_pick", "Country", [...setup.countries.map(c => [c.name, c.name]), ["other", "Another country"]])}${field("country", "Which country")}${field("tax_id", "Tax number")}</div>
-        ${tick("abroad", "My business is outside India")}</section>
-      <section id="foreign"><h2>Documents</h2><p>Someone on our team will check these by hand.</p>${upload("abroad", "Proof of registration or bank document (optional)")}</section>
-      <section class="india"><h2>Proof of registration</h2>${must.length ? html`<p id="others" hidden>Add any other proof you have. It helps us decide faster.</p>` : html`<p>Choose ${least === 2 ? "at least two" : "at least one"}.</p>`}
-        <div id="proofs">${must.map(p => proofBlock(p, true))}</div>
+        ${tick("abroad", "My business is outside India")}</div></section>
+      <section id="foreign"><div class="say"><h2>Documents</h2><p>Someone on our team will check these by hand.</p></div><div>${upload("abroad", "Proof of registration or bank document (optional)")}</div></section>
+      <section class="india"><div class="say"><h2>Proof of registration</h2>${must.length ? html`<p id="others" hidden>Add any other proof you have. It helps us decide faster.</p>` : html`<p>Choose ${least === 2 ? "at least two" : "at least one"}.</p>`}</div>
+        <div><div id="proofs">${must.map(p => proofBlock(p, true))}</div>
         <div id="adders"><div class="adders">${extra.map(p => html`<button type="button" class="plain" data-add="${p}">${icon("add")}${PROOF[p].label}</button>`)}</div></div>
         <div data-field="proof"></div>
-        ${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason")}</div></section>
-      <section class="india"><h2>Tax</h2><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div>${upload("pan_card", "PAN card")}</section>
-      <section class="india"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.</p>
-        <div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div>${upload("bank_proof", "Cancelled cheque or bank letter")}</section>
-      ${setup.custom.length ? html`<section class="india"><h2>Also needed</h2>${setup.custom.map(c => html`${upload(`custom:${c.id}`, c.label + (c.required ? "" : " (optional)"))}<p class="small rule">${c.rule}</p>`)}</section>` : ""}
-      <section id="one"><h2>Your documents</h2>${upload("combined", "One PDF with all your documents", ".pdf")}</section>
+        ${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason")}</div></div></section>
+      <section class="india"><div class="say"><h2>Tax</h2></div><div><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div>${upload("pan_card", "PAN card")}</div></section>
+      <section class="india"><div class="say"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.</p></div>
+        <div><div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div>${upload("bank_proof", "Cancelled cheque or bank letter")}</div></section>
+      ${setup.custom.length ? html`<section class="india"><div class="say"><h2>Also needed</h2></div><div>${setup.custom.map(c => html`${upload(`custom:${c.id}`, c.label + (c.required ? "" : " (optional)"))}<p class="small rule">${c.rule}</p>`)}</div></section>` : ""}
+      <section id="one"><div class="say"><h2>Your documents</h2></div><div>${upload("combined", "One PDF with all your documents", ".pdf")}</div></section>
       <button class="button">Send application</button></form>`);
 
   const form = $("form");
@@ -191,10 +187,10 @@ function files(root) {
 
 const FIELDS = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id", "state", "pan", "gstin", "no_proof_reason", "company_number", "udyam", "enterprise_size", "account_number", "ifsc"];
 const read = form => Object.fromEntries(FIELDS.filter(n => form[n] && shown(form[n])).map(n => [n, form[n].value.trim()]));
-function pack(values, form) {
+function pack(values, root) {
   const data = new FormData(), slots = [];
   Object.entries(values).forEach(([k, v]) => data.append(k, v));
-  $$("[data-slot]", form).filter(shown).forEach(box => { const f = $("input", box).files[0]; if (f) { data.append("files", f); slots.push(box.dataset.slot === "abroad" ? "combined" : box.dataset.slot); } });
+  $$("[data-slot]", root).filter(shown).forEach(box => { const f = $("input", box).files[0]; if (f) { data.append("files", f); slots.push(box.dataset.slot === "abroad" ? "combined" : box.dataset.slot); } });
   data.append("slots", JSON.stringify(slots));
   return data;
 }
@@ -224,14 +220,22 @@ function drawSteps(steps, at) {
   $(".steps").innerHTML = html`${steps.map((s, i) => html`<li class="${i < at ? "done" : i === at ? "now" : ""}">${i < at ? icon("check") : i === at ? html`<span class="spin"></span>` : html`<span class="later"></span>`}<span>${s.label}${i === at && s.count ? html` <small>${s.count}</small>` : ""}</span></li>`)}`;
 }
 
+const fileLabel = (c, slot, foreign) => slot === "supporting" ? "Supporting document" : slot === "combined" ? foreign ? "Your document" : "All documents"
+  : PAPERS.find(p => p[0] === slot)?.[1] || c.custom.find(x => `custom:${x.id}` === slot)?.label || "Document";
+
 // The right side: what they gave us, and which file we couldn't use.
 function sent(c, foreign) {
-  const label = slot => slot === "combined" ? foreign ? "Your document" : "All documents" : PAPERS.find(p => p[0] === slot)?.[1] || c.custom.find(x => `custom:${x.id}` === slot)?.label || "Document";
   const redo = new Set(c.can_insist.map(i => i.issue.split(".")).filter(([check]) => ["D1", "D2", "C"].includes(check)).map(([check, item]) => check === "C" ? `custom:${item}` : item));
-  const files = [...new Map(c.files.map(f => [f.slot, f])).values()];  // the newest of each
+  const files = [...new Map(c.files.map(f => [f.slot === "supporting" ? f.id : f.slot, f])).values()];  // the newest of each
+  const row = f => {
+    const name = fileLabel(c, f.slot, foreign), wrong = c.can_edit && redo.has(f.slot);
+    return html`<li><strong>${name}</strong>${wrong ? html`<span>${f.filename}</span>` : html`<button type="button" class="link" data-file="${f.id}" aria-label="Open ${name}">${f.filename}</button>`}
+      ${wrong ? html`<em>Needs replacing</em><button type="button" class="paper" data-file="${f.id}" aria-label="Enlarge ${name}">${picture(`/api/vendor/files/${f.id}`, f)}</button>`
+        : c.can_edit && f.slot !== "supporting" ? html`<button type="button" class="link swap" data-replace="${f.slot}" aria-label="Replace ${name}">Replace</button>` : ""}</li>`;
+  };
   const typed = [["GSTIN", "gstin"], ["Company or LLP number", "company_number"], ["Udyam number", "udyam"], ["PAN", "pan"], ["Tax number", "tax_id"], ["Account number", "account_number"], ["IFSC", "ifsc"]].filter(([, n]) => c.form[n]);
   return html`<div class="stay"><div class="panel sent"><h2>What you've sent</h2>
-    ${files.length ? html`<ul>${files.map(f => html`<li><strong>${label(f.slot)}</strong><small>${f.filename}</small>${c.can_edit && redo.has(f.slot) ? html`<em>Needs replacing</em>` : ""}</li>`)}</ul>` : ""}
+    ${files.length ? html`<ul>${files.map(row)}</ul>` : ""}
     ${typed.length ? html`<dl>${typed.map(([l, n]) => html`<div><dt>${l}</dt><dd>${c.form[n]}</dd></div>`)}</dl>` : ""}</div></div>`;
 }
 
@@ -248,9 +252,9 @@ function status(c, setup) {
   // A vendor outside India never sees the Indian fields, and the other way round.
   const foreign = c.form.country && c.form.country !== "India", abroad = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id"];
   const fits = ([n]) => foreign ? abroad.includes(n) : n !== "tax_id";
-  const papers = foreign ? [["combined", "Another document", /^$/]] : [...PAPERS, ...c.custom.map(x => [`custom:${x.id}`, x.label, new RegExp(x.label.toLowerCase().replace(/[^a-z0-9 ]/g, "."))])];
+  const papers = foreign ? [] : [...PAPERS, ...c.custom.map(x => [`custom:${x.id}`, x.label, new RegExp(x.label.toLowerCase().replace(/[^a-z0-9 ]/g, "."))])];
   // Don't offer a proof this client never asked for.
-  const asked = { gstin: "gstin", gst_certificate: "gstin", company_number: "company", udyam: "udyam", shop_licence: "shop_licence" };
+  const asked = { gstin: "gstin", company_number: "company", udyam: "udyam" };
   const useful = n => !asked[n] || c.form[n] || c.business_proof.accept.includes(asked[n]);
   // The boxes come in the same order as the numbered requests above them.
   const now = list => list.filter(i => i[2].test(wanted)).sort((a, b) => wanted.search(a[2]) - wanted.search(b[2])), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0])), fixes = FIX.filter(fits);
@@ -262,9 +266,9 @@ function status(c, setup) {
     ${c.can_reply ? html`<form class="panel reply" novalidate>
       ${c.can_edit && now(fixes).length ? html`<div class="grid">${now(fixes).map(input)}</div>` : ""}${c.can_edit ? now(papers).map(([s, l]) => upload(s, l)) : ""}
       ${field("text", asks.length ? "Message (optional)" : "Your message", { rows: 3, hint: asks.length ? "Ask a question or explain" : "Anything we should know" })}
-      ${c.can_edit ? html`<div class="grid" id="details" hidden>${later(fixes).map(input)}</div><div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
-        <div class="adders"><button type="button" class="plain" data-open="details">${icon("add")}Correct something else</button>${later(papers).length ? html`<button type="button" class="plain" data-open="papers">${icon("add")}Send another file</button>` : ""}</div>` : html`<div id="papers" hidden>${later(papers).map(([s, l]) => upload(s, l))}</div>
-        <div class="adders"><button type="button" class="plain" data-open="papers">${icon("add")}Send a file</button></div>`}
+      ${c.can_edit ? html`<div id="swaps"></div><div class="grid" id="details" hidden>${later(fixes).map(input)}</div>` : ""}
+      <div id="extra" hidden>${upload("supporting", "Supporting document")}<p class="small rule">Anything that helps explain, such as a letter.${asks.length ? " It doesn't replace what we asked for." : ""}</p></div>
+      <div class="adders">${c.can_edit ? html`<button type="button" class="plain" data-open="details">${icon("add")}Correct something else</button>` : ""}<button type="button" class="plain" data-open="extra">${icon("add")}Add a supporting document</button></div>
       <button class="button fit">Send</button></form>` : ""}
     ${c.can_apply_again ? html`<button type="button" class="button wide" id="again">Apply again</button>` : ""}
     ${reviewing ? "" : conversation}`, "home", sent(c, foreign));
@@ -302,8 +306,21 @@ function status(c, setup) {
       if (fresh.messages.length !== shownCount || $(".typing")) { const more = fresh.messages.length > shownCount; shownCount = fresh.messages.length; talk(fresh.messages, true); if (more) toEnd(); }
     });
   }
+  $$("[data-file]").forEach(b => b.onclick = () => { const f = c.files.find(x => x.id === Number(b.dataset.file)); openFile(`/api/vendor/files/${f.id}`, f, fileLabel(c, f.slot, foreign)); });
   const form = $(".reply"); if (!form) return;
   files(form); watch(form);
+  // A file that was fine can still be swapped. One we already ask for has its box in the form.
+  $$("[data-replace]").forEach(b => {
+    const slot = b.dataset.replace, box = () => $(`[data-slot="${slot}"]`, form);
+    b.hidden = !!box();
+    b.onclick = () => {
+      const added = box(); writing = true;
+      b.textContent = added ? "Replace" : "Keep this one";
+      if (added) return added.remove();
+      $("#swaps").insertAdjacentHTML("beforeend", html`${upload(slot, fileLabel(c, slot, foreign))}`);
+      files(box()); box().scrollIntoView({ block: "center", behavior: "smooth" }); $("input", box()).focus({ preventScroll: true });
+    };
+  });
   $$("[data-open]", form).forEach(b => b.onclick = () => { $("#" + b.dataset.open).hidden = false; b.hidden = true; if (c.can_edit) arrange(); $("input,select", $("#" + b.dataset.open)).focus(); });
   const arrange = () => { const other = $("[data-field=business_type_other]", form); if (other) other.hidden = form.business_type.value !== "other"; };
   form.addEventListener("change", arrange); if (c.can_edit) arrange();
@@ -315,8 +332,12 @@ function status(c, setup) {
     on ? insisted.add(issue) : insisted.delete(issue);
     writing = true;
     b.setAttribute("aria-pressed", on); b.textContent = on ? "Undo" : "What I sent is correct";
-    $(".sure-note", b.parentElement)?.remove();
-    if (on) b.insertAdjacentHTML("beforebegin", html`<span class="sure-note">Someone on our team will check it. Press Send to confirm. </span>`);
+    $$(".sure-note,.upload", b.parentElement).forEach(x => x.remove());
+    if (on) {
+      b.insertAdjacentHTML("beforebegin", html`<span class="sure-note">Someone on our team will check it when you press Send. </span>`);
+      b.insertAdjacentHTML("afterend", html`${upload("supporting", "Add anything that helps prove it (optional)")}`);
+      files(b.parentElement);
+    }
     const place = check === "C" ? `custom:${item}` : item, box = ["D1", "D2", "C"].includes(check) && $(`[data-slot="${place}"]`, form);
     if (box) box.hidden = on;
     problem("text", "", form);
@@ -330,7 +351,7 @@ function status(c, setup) {
     const task = async () => {
       if (!form.text.value.trim() && !Object.keys(changes).length && !insisted.size && !$$("input[type=file]", form).some(i => shown(i) && i.files[0])) throw new Error(c.can_edit ? "Correct a detail, add a file or write a message." : "Write a message or add a file.");
       const arrived = async () => { const now = await api("vendor/case"); return now.status !== c.status || now.messages.length !== c.messages.length; };
-      return deliver(`vendor/case/${c.id}/reply`, pack({ text: form.text.value, changes: JSON.stringify(changes), insist: JSON.stringify([...insisted]) }, form), arrived);
+      return deliver(`vendor/case/${c.id}/reply`, pack({ text: form.text.value, changes: JSON.stringify(changes), insist: JSON.stringify([...insisted]) }, $("main")), arrived);
     };
     if (await press($(".button", form), "Sending", "Sent", task)) { await pause(700); go("/", true); }
   };

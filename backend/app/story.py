@@ -343,11 +343,12 @@ def _good_detail(key: str, found: list[dict]) -> str:
     if key == "known":
         return "No other vendor shares their details"
     if key == "own":
-        return ", ".join(value(f, "", "") or f["text"].split(" meets")[0] for f in found)
+        return ", ".join(f["text"].split(" meets")[0] for f in found)
     return "Nothing found in their files or messages"
 
 
 def document_for(lead: dict | None, uploads: list[dict]) -> int | None:
+    uploads = [u for u in uploads if u["slot"] != "supporting"]
     if lead and lead["check"] in ("D1", "D2", "C"):  # show the very file the problem is about
         for upload in reversed(uploads):
             if upload["slot"] in (lead["item"], f"custom:{lead['item']}"):

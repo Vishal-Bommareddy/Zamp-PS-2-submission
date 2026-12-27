@@ -16,11 +16,10 @@ from pydantic import BaseModel
 
 from .ai import NoAI
 from .auth import TICKET_DAYS, Accounts, AuthError
-from .cases import CaseError, Cases, NotFound
-from .checks import BUSINESS_TYPES
+from .cases import SUPPORTING, CaseError, Cases, NotFound
 from .copies import remove
 from .db import Database
-from .files import FileError, check_file, store_file
+from .files import FileError, check_file, first_page, store_file
 from .form_setup import PRESETS, PROOF_LABELS, FormSetup
 from .gemini import DEFAULT_MODEL, GeminiAI
 from .ids import GST_STATES
@@ -32,7 +31,17 @@ from .tax_ids import COUNTRIES
 log = logging.getLogger(__name__)
 COOKIE, TICKET = "session", "guest"
 FRONTEND = Path(__file__).resolve().parent.parent.parent / "frontend"
-SLOTS = {"gst_certificate", "pan_card", "bank_proof", "shop_licence", "combined"}
+SLOTS = {"gst_certificate", "pan_card", "bank_proof", "shop_licence", "combined", SUPPORTING}
+
+
+def show(path: str, preview: bool) -> Response:
+    """The file itself, or a picture of it for the page."""
+    if not preview or not path.endswith(".pdf"):
+        return FileResponse(path)
+    picture = first_page(path)
+    if not picture:
+        raise NotFound
+    return Response(picture, media_type="image/jpeg")
 
 
 class SignIn(BaseModel):
@@ -166,15 +175,18 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
 
     # ---------- signing in ----------
 
+    private = {"httponly": True, "samesite": "strict", "secure": settings.secure_cookie}
+
     def remember(response: Response, ticket: str):
-        response.set_cookie(TICKET, ticket, httponly=True, samesite="strict", secure=settings.secure_cookie,
-                            max_age=TICKET_DAYS * 86400, path="/api/demo")
+        response.set_cookie(TICKET, ticket, max_age=TICKET_DAYS * 86400, path="/api/demo", **private)
+
+    def start(response: Response, token: str):
+        response.set_cookie(COOKIE, token, max_age=settings.session_hours * 3600, **private)
 
     @app.post("/api/sign-in")
     def sign_in(body: SignIn, response: Response):
         token, user = accounts.sign_in(body.uid, body.password)
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=settings.secure_cookie,
-                            max_age=settings.session_hours * 3600)
+        start(response, token)
         if ticket := accounts.ticket_of(user):
             remember(response, ticket)
         return user
@@ -186,8 +198,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     @app.post("/api/demo")
     def try_demo(body: TryDemo, response: Response, guest: str | None = Cookie(None)):
         token, user, ticket = accounts.try_demo(body.role, guest, body.back)
-        options = dict(httponly=True, samesite="strict", secure=settings.secure_cookie)
-        response.set_cookie(COOKIE, token, max_age=settings.session_hours * 3600, **options)
+        start(response, token)
         remember(response, ticket)
         return user
 
@@ -237,10 +248,9 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
             raise FileError("Say what each file is")
         if len(files) > settings.max_files:
             raise FileError(f"Send at most {settings.max_files} files at a time")
-        custom = {f"custom:{c.id}" for c in cases.current_setup().custom}
         checked = []
         for f, slot in zip(files, places):
-            if not isinstance(slot, str) or (slot not in SLOTS | custom and not slot.startswith("custom:")):
+            if not isinstance(slot, str) or (slot not in SLOTS and not slot.startswith("custom:")):
                 raise FileError("Unknown document type")
             content = f.file.read(settings.max_file_mb * 1024 * 1024 + 1)
             name = Path(f.filename).name[:120]
@@ -272,16 +282,16 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         setup = cases.current_setup()
         return {"business_proof": setup.business_proof.model_dump(), "proof_labels": PROOF_LABELS,
                 "custom": [c.model_dump(include={"id", "label", "rule", "required"}) for c in setup.custom],
-                "business_types": BUSINESS_TYPES, "states": sorted(GST_STATES.values()),
+                "states": sorted(GST_STATES.values()),
                 "countries": [{"name": c, "label": label, "hint": hint} for c, (label, hint, _) in COUNTRIES.items()]}
 
     @app.get("/api/vendor/case")
     def vendor_case(user: dict = Depends(vendor)):
         return cases.vendor_view(user)
 
-    @app.get("/api/vendor/case/{case_id}")
-    def vendor_case_by_id(case_id: int, user: dict = Depends(vendor)):
-        return cases.vendor_view(user, case_id)
+    @app.get("/api/vendor/files/{upload_id}")
+    def own_file(upload_id: int, preview: bool = False, user: dict = Depends(vendor)):
+        return show(cases.own_file(user, upload_id), preview)
 
     @app.post("/api/vendor/case")
     def submit(background: BackgroundTasks, form: str = Form(...), slots: str = Form("[]"),
@@ -325,6 +335,10 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     def dashboard(user: dict = Depends(staff)):
         return cases.dashboard(user["space"])
 
+    @app.get("/api/history")
+    def history(user: dict = Depends(staff)):
+        return cases.history(user["space"])
+
     @app.get("/api/compare")
     def compare(user: dict = Depends(staff)):
         return cases.compare(user["space"])
@@ -338,13 +352,13 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         return cases.events(case_id, after)
 
     @app.get("/api/cases/{case_id}/files/{upload_id}")
-    def view_file(case_id: int, upload_id: int, user: dict = Depends(may_see)):
-        with db.open() as conn:
+    def view_file(case_id: int, upload_id: int, preview: bool = False, user: dict = Depends(may_see)):
+        with db.read() as conn:
             row = conn.execute("SELECT path FROM uploads WHERE id = ? AND case_id = ?",
                                [upload_id, case_id]).fetchone()
         if not row or not Path(row["path"]).is_file():
             raise NotFound
-        return FileResponse(row["path"])
+        return show(row["path"], preview)
 
     @app.post("/api/cases/{case_id}/decision")
     def decision(case_id: int, body: ApproverAction, background: BackgroundTasks, user: dict = Depends(may_decide)):

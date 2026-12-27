@@ -29,12 +29,8 @@ async function signIn() {
   welcome(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div>${demo.back?.length ? html`<p class="back">${demo.back.map(uid => html`<button type="button" class="link" data-back="${uid}">Go back to ${uid}</button>`)}</p>` : ""}<h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
     <button class="button ${demo.on ? "second" : ""} fit">Sign in</button></form>`);
   const form = $("form"); if (!demo.on) form.uid.focus();
-  $$("[data-try]").forEach(b => b.onclick = async () => {
-    const user = await press(b, "Opening", "", () => api("demo", { role: b.dataset.try }));
-    if (user) { me = user; arrive(); }
-  });
-  $$("[data-back]").forEach(b => b.onclick = async () => {
-    const user = await press(b, "Opening", "", () => api("demo", { role: "vendor", back: b.dataset.back }));
+  $$("[data-try],[data-back]").forEach(b => b.onclick = async () => {
+    const user = await press(b, "Opening", "", () => api("demo", { role: b.dataset.try || "vendor", back: b.dataset.back || "" }));
     if (user) { me = user; arrive(); }
   });
   form.onsubmit = async e => {
@@ -77,7 +73,8 @@ setRoutes([
   [/^\/$/, only(everyone, () => me.role === "vendor" ? vendor.home() : staff.home())],
   [/^\/case\/(\d+)$/, only(team, id => staff.show(id))],
   [/^\/case\/(\d+)\/live$/, only(team, id => staff.live(id))],
-  [/^\/vendors\/(waiting|approved|finished|all)$/, only(team, view => staff.list(view))],
+  [/^\/dashboard$/, only(team, () => staff.dashboard())],
+  [/^\/vendors\/(waiting|approved|finished)$/, only(team, view => staff.list(view))],
   [/^\/compare$/, only(team, () => staff.compare())],
   [/^\/account$/, only(["vendor", "approver"], () => me.demo ? guest.account() : go("/", true))],
   [/^\/people$/, only(team, () => admin.people())],

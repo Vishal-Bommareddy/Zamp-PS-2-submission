@@ -38,11 +38,15 @@ class Copies:
         self.copy_samples(db, TEMPLATE, space)
         return db.execute("SELECT * FROM spaces WHERE id = ?", [space]).fetchone()
 
-    def used(self, db, space: str):
-        """Written at most every ten minutes, because an open page asks for news every few seconds."""
-        if space:
-            db.execute("UPDATE spaces SET last_used = ? WHERE id = ? AND last_used < ?",
-                       [stamp(), space, stamp(now() - timedelta(minutes=10))])
+    @staticmethod
+    def idle(db, space: str) -> bool:
+        """An open page asks for news every few seconds, so its use is noted at most every ten minutes."""
+        return db.execute("SELECT 1 FROM spaces WHERE id = ? AND last_used < ?",
+                          [space, stamp(now() - timedelta(minutes=10))]).fetchone() is not None
+
+    @staticmethod
+    def used(db, space: str):
+        update(db, "spaces", space, last_used=stamp())
 
     def keep(self, space: str):
         with self.db.open() as db:
@@ -51,12 +55,9 @@ class Copies:
     # ---------- the sample cases ----------
 
     def prepare(self):
-        """At start-up: save the untouched samples, and close the demo accounts that used to be shared."""
+        """At start-up: save the untouched samples."""
         with self.db.open() as db:
             self._make_template(db)
-            old = "demo = 1 AND space = ''"
-            db.execute(f"DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE {old})")
-            db.execute(f"DELETE FROM users WHERE {old} AND id NOT IN (SELECT vendor_id FROM cases)")
 
     def _make_template(self, db):
         if not db.execute("SELECT 1 FROM cases WHERE space = ? LIMIT 1", [TEMPLATE]).fetchone():

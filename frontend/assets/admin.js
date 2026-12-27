@@ -2,8 +2,7 @@
 import { $, $$, api, count, field, go, html, icon, pause, press, problem, setTitle } from "./lib.js";
 import { frame } from "./staff.js";
 import { me } from "./main.js";
-
-const ROLE = { vendor: "Vendor", approver: "Approver", admin: "Admin" };
+import { ROLE } from "./sidebar.js";
 
 export async function people() {
   const isAdmin = me.role === "admin";
@@ -11,12 +10,12 @@ export async function people() {
   const here = await frame("people", "");
   const users = isAdmin ? await api("users") : [];
   if (!here()) return;
-  $("main").innerHTML = html`<h1>${isAdmin ? "Who can sign in" : "Add a vendor"}</h1>
+  $("main").innerHTML = html`<div class="split"><div><h1>${isAdmin ? "Who can sign in" : "Add a vendor"}</h1>
     <p class="after">They get a user ID and a temporary password, which they change the first time they sign in.</p>
-    ${me.private ? html`<p class="notice">This vendor will only be in your copy of Arka. To add one everyone can see, sign in with the login you were given.</p>` : ""}
-    <form class="panel narrow" id="add" novalidate>${field("uid", "User ID", { hint: "For example, verma.signs" })}
+    ${me.private ? html`<p class="notice">This vendor will only be in your copy of Arka. To add one everyone can see, sign in with the login you were given.</p>` : ""}</div>
+    <div><form class="panel narrow" id="add" novalidate>${field("uid", "User ID", { hint: "For example, verma.signs" })}
       ${isAdmin ? html`<div class="choice" role="group" aria-label="Role">${["vendor", "approver", "admin"].map((r, i) => html`<button type="button" data-role="${r}" aria-pressed="${i === 0}">${ROLE[r]}</button>`)}</div>` : ""}
-      <button class="button fit">Create account</button></form><div id="made"></div>
+      <button class="button fit">Create account</button></form><div id="made"></div></div></div>
     ${isAdmin ? html`<section><h2 id="total"></h2><table class="table"><thead><tr><th>User ID</th><th>Role</th><th></th></tr></thead><tbody id="users"></tbody></table></section>
       <section><h2>Start the demo again</h2><p>This deletes every application, including visitors' own copies, and puts the sample cases back. Accounts and your form setup stay.</p>
         <button type="button" class="plain" id="wipe">Start again</button></section>` : ""}`;
@@ -67,21 +66,20 @@ export async function setup() {
   let draft = structuredClone(current), mine = typeOf(current) === "custom" ? structuredClone(current.business_proof) : null;
   const draw = () => {
     const proof = draft.business_proof, state = p => proof.must.includes(p) ? "must" : proof.accept.includes(p) ? "may" : "no";
-    $("main").innerHTML = html`<h1>What we ask vendors for</h1><p class="after">Changes apply to new applications. Open ones keep the form they started with.</p>
-      <section><h2>Form type</h2><div class="choice narrow" role="group" aria-label="Form type">${Object.keys(START).map(key => html`<button type="button" data-preset="${key}" aria-pressed="${typeOf(draft) === key}">${START[key][0]}</button>`)}</div>
-        <p class="explain">${START[typeOf(draft)][1]}</p></section>
-      <section><h2>Proof of business</h2><ul class="asks">${Object.entries(proof_labels).map(([p, label]) => html`<li><div><strong>${label}</strong><small>${HELP[p]}</small></div>
+    $("main").innerHTML = html`<h1>What we ask vendors for</h1><p class="after">Changes apply to new applications. Open ones keep the form they started with.</p><div class="rows">
+      <section><div class="say"><h2>Form type</h2><p>${START[typeOf(draft)][1]}</p></div><div><div class="choice" role="group" aria-label="Form type">${Object.keys(START).map(key => html`<button type="button" data-preset="${key}" aria-pressed="${typeOf(draft) === key}">${START[key][0]}</button>`)}</div></div></section>
+      <section><div class="say"><h2>Proof of business</h2></div><ul class="asks">${Object.entries(proof_labels).map(([p, label]) => html`<li><div><strong>${label}</strong><small>${HELP[p]}</small></div>
         <div class="choice" role="group" aria-label="${label}">${[["must", "Required"], ["may", "Accepted"], ["no", "Don't ask"]].map(([s, text]) => html`<button type="button" data-proof="${p}" data-state="${s}" aria-pressed="${state(p) === s}">${text}</button>`)}</div></li>`)}</ul></section>
-      <section><h2>Always asked</h2><ul class="fine two"><li>${icon("check_circle", "match")}<span>PAN and PAN card</span><span>Shows who is legally behind the business</span></li>
+      <section><div class="say"><h2>Always asked</h2></div><ul class="fine"><li>${icon("check_circle", "match")}<span>PAN and PAN card</span><span>Shows who is legally behind the business</span></li>
         <li>${icon("check_circle", "match")}<span>Bank account and cheque</span><span>Decides who gets paid, so it can't be turned off</span></li></ul></section>
-      <section><h2>Business activity</h2><p>Arka compares what they offer with what they're registered for.</p><div class="choice narrow" role="group" aria-label="Check their business activity">${[[true, "Check it"], [false, "Don't check"]].map(([v, text]) => html`<button type="button" data-activity="${v}" aria-pressed="${draft.check_activity === v}">${text}</button>`)}</div></section>
-      <section><h2>Your own requirements</h2>
-        <p>Name a document and write the rule in plain English. Arka reads it and checks.</p>
-        ${draft.custom.map((c, i) => html`<div class="panel own" data-own="${i}">${field(`label${i}`, "Document", { value: c.label, hint: "ISO certificate" })}${field(`rule${i}`, "Rule", { value: c.rule, hint: "Must not be expired" })}
+      <section><div class="say"><h2>Business activity</h2><p>Arka compares what they offer with what they're registered for.</p></div><div><div class="choice" role="group" aria-label="Check their business activity">${[[true, "Check it"], [false, "Don't check"]].map(([v, text]) => html`<button type="button" data-activity="${v}" aria-pressed="${draft.check_activity === v}">${text}</button>`)}</div></div></section>
+      <section><div class="say"><h2>Your own requirements</h2>
+        <p>Name a document and write the rule in plain English. Arka reads it and checks.</p></div><div>
+        ${draft.custom.map((c, i) => html`<div class="panel own" data-own="${i}"><div class="grid">${field(`label${i}`, "Document", { value: c.label, hint: "ISO certificate" })}${field(`rule${i}`, "Rule", { value: c.rule, hint: "Must not be expired" })}</div>
           <div class="field"><span>If it doesn't meet the rule</span><div class="choice" role="group">${[["vendor", "Ask the vendor"], ["review", "Send it to an approver"]].map(([v, text]) => html`<button type="button" data-fail="${v}" aria-pressed="${c.if_it_fails === v}">${text}</button>`)}</div></div>
           <button type="button" class="link" data-remove>Remove</button></div>`)}
-        <button type="button" class="plain" id="more">${icon("add")}Add a document</button></section>
-      <button class="button wide" id="save">Save what we ask for</button>`;
+        <button type="button" class="plain" id="more">${icon("add")}Add a document</button></div></section>
+      <button class="button wide" id="save">Save what we ask for</button></div>`;
     const keep = () => { draft.custom.forEach((c, i) => { c.label = $(`[name=label${i}]`).value; c.rule = $(`[name=rule${i}]`).value; }); };
     const redraw = change => { const y = scrollY; keep(); change(); draw(); scrollTo(0, y); };
     $$("[data-preset]").forEach(b => b.onclick = () => redraw(() => { const key = b.dataset.preset;

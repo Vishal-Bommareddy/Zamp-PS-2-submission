@@ -20,10 +20,10 @@ export async function account() {
   if (me.role === "vendor") { here = stillHere(); page("", "account"); } else here = await frame("account", "");
   const d = await api("account");
   if (!here()) return;
-  $("main").innerHTML = html`<h1>Your sign-in details</h1><p class="after">Use these to come back from any browser.${d.named || me.role !== "vendor" ? "" : " Your user ID changes to your business name when you send your application."}</p>
-    <div class="panel secret narrow own-details">${details(d)}</div>
+  $("main").innerHTML = html`<div class="split"><div><h1>Your sign-in details</h1><p class="after">Use these to come back from any browser.${d.named || me.role !== "vendor" ? "" : " Your user ID changes to your business name when you send your application."}</p>
     <section><h2>${d.kept ? "Your copy is kept" : "Your copy is temporary"}</h2><p>${d.kept ? "Everything in it stays, for you and the vendors you made." : "Everything in it is deleted a day after you last used it, unless you keep it."}</p>
-      ${d.kept ? "" : html`<button type="button" class="plain" data-keep>Keep my copy</button>`}</section>`;
+      ${d.kept ? "" : html`<button type="button" class="plain" data-keep>Keep my copy</button>`}</section></div>
+    <div class="panel secret narrow own-details">${details(d)}</div></div>`;
   wireCopy($("main"));
   const keep = $("[data-keep]");
   if (keep) keep.onclick = async () => { if (await press(keep, "Keeping", "", () => api("account/keep", {})) && here()) account(); };

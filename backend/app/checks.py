@@ -14,6 +14,7 @@ from .lookups import LookupUnavailable
 PASS, CLEARED, NOT_APPLICABLE, INFO = "pass", "cleared", "not_applicable", "info"
 VENDOR, REVIEW, REJECT = "vendor", "review", "reject"
 NOT_RUN, ERROR = "not_run", "error"
+FINE = (PASS, CLEARED, NOT_APPLICABLE, INFO)  # nothing left to do
 
 # Here our reading or a lookup could be wrong, so the vendor may say "this is correct" and a person looks.
 CAN_INSIST = ("D1", "D2", "H12", "H7", "H8", "H9", "B1", "B2", "C")
@@ -110,8 +111,7 @@ class CaseChecks:
         self.foreign = bool(form.get("country")) and form["country"].strip().lower() != "india"
         must = setup.business_proof.must
         # The vendor says they can't give what we require. A person decides; we don't keep asking.
-        self.excuse = form.get("no_proof_reason") or form.get("no_gstin_reason") or (
-            "no reason given" if form.get("no_business_proof") else "")
+        self.excuse = form.get("no_proof_reason") or ""
 
         self.uses_gst = (bool(form.get("gstin")) or "gst_certificate" in slots
                          or ("gstin" in must and not self.excuse))
@@ -120,14 +120,13 @@ class CaseChecks:
 
     # ---------- helpers ----------
 
-    def add(self, check, status, text, **more) -> bool:
+    def add(self, check, status, text, **more):
         finding = Finding(check, status, text, **more)
         if status == VENDOR and finding.issue in self.insisted:
             finding.status, finding.kind, finding.ask = REVIEW, "insisted", ""
             finding.text = f"{text.rstrip('.')}. The vendor says it's correct"
         self.findings.append(finding)
         self.on_finding(finding)
-        return finding.status in (PASS, CLEARED, NOT_APPLICABLE)
 
     def passed(self, *issues: str) -> bool:
         """True only if each check ran and passed."""

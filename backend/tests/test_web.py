@@ -1,6 +1,8 @@
 """Sign-in, roles and uploads, through the real web server code."""
 import io
 import json
+import sqlite3
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,6 +10,7 @@ from PIL import Image
 from pypdf import PdfWriter
 
 from app import auth
+from app.files import first_page
 from app.main import create_app
 from app.settings import Settings
 from samples.vendors import VENDORS
@@ -66,11 +69,11 @@ def send(client, files=None, slots=None, form=None):
 # Every route, and the only roles that may use it. A new route must be added here.
 ROUTES = [
     ("GET", "/api/vendor/form", {"vendor"}), ("GET", "/api/vendor/case", {"vendor"}),
-    ("GET", "/api/vendor/case/{case_id}", {"vendor"}), ("POST", "/api/vendor/case", {"vendor"}),
+    ("POST", "/api/vendor/case", {"vendor"}), ("GET", "/api/vendor/files/{upload_id}", {"vendor"}),
     ("POST", "/api/vendor/case/{case_id}/reply", {"vendor"}),
     ("GET", "/api/account", {"vendor", "approver", "admin"}), ("POST", "/api/account/keep", {"vendor", "approver", "admin"}),
     ("POST", "/api/samples/reset", {"approver"}), ("DELETE", "/api/vendor/account", {"vendor"}),
-    ("GET", "/api/cases", {"approver", "admin"}), ("GET", "/api/compare", {"approver", "admin"}), ("GET", "/api/cases/{case_id}", {"approver", "admin"}),
+    ("GET", "/api/cases", {"approver", "admin"}), ("GET", "/api/compare", {"approver", "admin"}), ("GET", "/api/history", {"approver", "admin"}), ("GET", "/api/cases/{case_id}", {"approver", "admin"}),
     ("GET", "/api/cases/{case_id}/events", {"approver", "admin"}),
     ("GET", "/api/cases/{case_id}/files/{upload_id}", {"approver", "admin"}),
     ("POST", "/api/cases/{case_id}/decision", {"approver"}), ("POST", "/api/vendors", {"approver", "admin"}),
@@ -99,7 +102,6 @@ def test_roles(app, sign_in, method, path, allowed):
 def test_vendor_cannot_reach_another_vendors_case(sign_in):
     case_id = send(sign_in("vendor")).json()["id"]
     other = sign_in("vendor2")
-    assert other.get(f"/api/vendor/case/{case_id}").status_code == 404
     assert other.post(f"/api/vendor/case/{case_id}/reply", data={"text": "hi"}).status_code == 404
     assert other.get("/api/vendor/case").json() is None
 
@@ -107,7 +109,8 @@ def test_vendor_cannot_reach_another_vendors_case(sign_in):
 def test_without_an_ai_the_case_goes_to_a_person(sign_in):
     case_id = send(sign_in("vendor")).json()["id"]
     case = sign_in("approver").get(f"/api/cases/{case_id}").json()
-    assert case["status"] == "review" and len(case["runs"]) == 3
+    log = sign_in("approver").get(f"/api/cases/{case_id}/events").json()
+    assert case["status"] == "review" and [e["kind"] for e in log].count("decision") == 3
     assert case["actions"] == ["approve", "reject", "ask", "close"]
     assert sign_in("admin").get(f"/api/cases/{case_id}").json()["actions"] == []
 
@@ -299,7 +302,7 @@ def test_two_visitors_do_not_share_a_vendor(demo):
     case_id = send(first).json()["id"]
     second, _ = visit(demo, "vendor")
     assert second.get("/api/vendor/case").json() is None
-    assert second.get(f"/api/vendor/case/{case_id}").status_code == 404
+    assert second.post(f"/api/vendor/case/{case_id}/reply", data={"text": "hi"}).status_code == 404
 
 
 def test_the_demo_never_opens_the_admin_and_has_limits(demo):
@@ -352,3 +355,48 @@ def test_photos_are_opened_one_at_a_time(monkeypatch):
     with ThreadPoolExecutor(4) as pool:
         assert set(pool.map(lambda _: files.check_file("a.png", png(), 5), range(4))) == {".png"}
     assert max(most) == 1
+
+
+def test_pages_open_while_someone_else_is_saving(sign_in):
+    vendor = sign_in("vendor")
+    case_id = send(vendor).json()["id"]
+    approver, db = sign_in("approver"), vendor.app.state.cases.db
+    approver.get(f"/api/cases/{case_id}")  # the newest message is noted once, on the first look
+    with db.open():  # holds the lock until the end of this block
+        start = time.monotonic()
+        for client, path in ((approver, "cases"), (approver, "compare"), (approver, f"cases/{case_id}"),
+                             (approver, f"cases/{case_id}/events"), (vendor, "vendor/case"), (vendor, "vendor/form")):
+            assert client.get(f"/api/{path}").status_code == 200
+        assert time.monotonic() - start < 5  # waiting for the lock would take 15 seconds each
+
+
+def test_a_page_that_only_looks_cannot_write(sign_in):
+    db = sign_in("vendor").app.state.cases.db
+    with pytest.raises(sqlite3.OperationalError), db.read() as conn:
+        conn.execute("DELETE FROM cases")
+
+
+def test_a_pdf_shows_its_first_page_only_to_those_who_may_open_it(sign_in):
+    first, second = sign_in("vendor"), sign_in("vendor2")
+    case_id = send(first, [("a.pdf", pdf())]).json()["id"]
+    upload = first.get("/api/vendor/case").json()["files"][0]["id"]
+    mine, theirs = f"/api/vendor/files/{upload}?preview=1", f"/api/cases/{case_id}/files/{upload}?preview=1"
+    for answer in (first.get(mine), sign_in("approver").get(theirs)):
+        assert answer.headers["content-type"] == "image/jpeg" and answer.content.startswith(b"\xff\xd8\xff")
+    assert second.get(mine).status_code == 404 and first.get(theirs).status_code == 403
+
+
+def test_a_pdf_that_cannot_be_drawn_is_simply_missing(tmp_path):
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"%PDF-1.7 broken")
+    assert first_page(str(broken)) is None
+
+
+def test_a_vendor_opens_only_their_own_files(sign_in):
+    first, second = sign_in("vendor"), sign_in("vendor2")
+    send(first), send(second)
+    own = [c.get("/api/vendor/case").json()["files"][0]["id"] for c in (first, second)]
+    assert first.get(f"/api/vendor/files/{own[0]}").content.startswith(b"%PDF")
+    for client, upload in ((first, own[1]), (second, own[0]), (first, 999)):
+        assert client.get(f"/api/vendor/files/{upload}").status_code == 404
+    assert sign_in("approver").get(f"/api/vendor/files/{own[0]}").status_code == 403
