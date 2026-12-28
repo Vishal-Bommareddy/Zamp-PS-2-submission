@@ -17,7 +17,7 @@ NOT_RUN, ERROR = "not_run", "error"
 FINE = (PASS, CLEARED, NOT_APPLICABLE, INFO)  # nothing left to do
 
 # Here our reading or a lookup could be wrong, so the vendor may say "this is correct" and a person looks.
-CAN_INSIST = ("D1", "D2", "H12", "H7", "H8", "H9", "B1", "B2", "C")
+CAN_INSIST = ("D1", "D2", "H12", "H7", "H8", "H9", "B1", "B2", "C", "E5")
 
 BUSINESS_TYPES = ("proprietorship", "partnership", "llp", "private_company", "public_company", "other")
 
@@ -88,8 +88,10 @@ class Keys:
 class CaseChecks:
     def __init__(self, *, setup: FormSetup, form: dict, slots: set[str], docs: list[Doc],
                  lookups, ai, unread: bool = False, instructions_in: list[str] | None = None,
-                 insisted: list[str] | None = None, on_finding: Callable[[Finding], None] | None = None):
+                 insisted: list[str] | None = None, filled: dict | None = None,
+                 on_finding: Callable[[Finding], None] | None = None):
         self.setup, self.form, self.slots = setup, form, slots
+        self.filled = filled or {}  # a value we copied from a document proves nothing when compared with it
         self.docs, self.lookups, self.ai = docs, lookups, ai
         self.unread = unread  # some upload couldn't be read because the AI was down
         self.instructions_in = instructions_in or []
@@ -162,6 +164,7 @@ class CaseChecks:
         self.registries()  # H8, B1, B2
         self.shop_licence()  # B3
         self.official_names()  # E2
+        self.declared_name()  # E5
         self.enough_proof()  # B4
         self.bank_account()  # H9, E1, E4
         self.activity()  # E3
@@ -334,7 +337,8 @@ class CaseChecks:
             if not pan:
                 self.add("H4", NOT_RUN, "No PAN to compare")
             elif gstin[2:12] == pan:
-                self.add("H4", PASS, "The PAN inside the GSTIN matches", evidence=pair)
+                self.add("H4", PASS, "The PAN was filled in from the GSTIN" if self.filled.get("pan") == "gst_certificate"
+                         else "The PAN inside the GSTIN matches", evidence=pair)
             else:
                 self.add("H4", VENDOR, f"The GSTIN contains PAN {gstin[2:12]}, but the form says {pan}",
                          ask="The PAN and GSTIN you entered don't belong together. Please check both.",
@@ -343,7 +347,8 @@ class CaseChecks:
             if not form.get("state"):
                 self.add("H5", NOT_RUN, "No state to compare")
             elif gst_state and gst_state.lower() == form["state"].strip().lower():
-                self.add("H5", PASS, "The GSTIN's state matches")
+                self.add("H5", PASS, "The state was filled in from the GSTIN" if self.filled.get("state")
+                         else "The GSTIN's state matches")
             else:
                 self.add("H5", VENDOR, f"The GSTIN is for {gst_state or 'an unknown state'}, "
                          f"but the form says {form['state']}",
@@ -385,7 +390,11 @@ class CaseChecks:
                 found.append(evidence(doc.type, FIELD_LABELS[name], doc.fields[name]))
                 same = same and tidy(self.form[name]) == tidy(doc.fields[name])
         if same:
-            self.add("H7", PASS, f"The {label} matches the document", item=item, evidence=found)
+            copied = [f for f in fields if self.filled.get(f) == kind]
+            text = f"The {label} matches the document" if not copied else \
+                f"The {label} was filled in from the {DOC_LABELS[kind]}" if len(copied) == len(fields) else \
+                "The account number matches the document. The IFSC was filled in from it"
+            self.add("H7", PASS, text, item=item, evidence=found)
         else:
             self.add("H7", VENDOR, f"The {label} on the form and the document differ", item=item,
                      ask=f"The {label} you typed doesn't match your {DOC_LABELS[kind]}. Please correct it.",
@@ -561,6 +570,41 @@ class CaseChecks:
         else:
             self.add("E2", PASS, "The PAN card, documents and registry name the same party", evidence=found)
 
+    def declared_name(self):
+        """E5: a brand name is fine. Another company's name isn't, and nor is a type that contradicts the registry."""
+        typed = self.form.get("business_name")
+        if not typed or not self.registry_names:
+            self.add("E5", NOT_RUN, "No registry name to compare the business name with yet")
+            return
+        legal = self.registry_names[0][1]
+        shown = self.business_names[0] if self.business_names else legal
+        found = [evidence("form", "business name", typed), evidence("registry", "registered name", shown)]
+        kind, chosen = names.company_type(legal), self.form.get("business_type")
+        if not self.sole_owner and kind and chosen in ids.PAN_LETTERS and chosen not in (kind, "other"):
+            self.add("E5", VENDOR, f"They chose {chosen.replace('_', ' ')}, but the registry says {legal}", item="type",
+                     ask="The business type you chose doesn't fit your registration. Please check it.", kind="type",
+                     evidence=[evidence("form", "business type", chosen), evidence("registry", "registered name", legal)])
+        registered = [*self.business_names, self.owner, (self.gst_row or {}).get("trade_name")]
+        if any(names.same_name(typed, n) or (n == self.owner and names.match_person(typed, n) == names.MATCH)
+               for n in registered if n):
+            self.add("E5", PASS, "The name they go by is in the registry", evidence=found)
+            return
+        if names.company_type(typed):  # "... Limited" isn't a brand. It says which company they are
+            self.add("E5", VENDOR, f'"{typed}" isn\'t the company in the registry: {shown}', evidence=found, kind="claims",
+                     ask="The name your business goes by isn't on your registration. "
+                         "Please type your registered name, or the brand name you use.")
+            return
+        try:
+            known = self.ai.is_known_company(typed)
+        except AIUnavailable:
+            self.add("E5", ERROR, "The AI didn't answer")
+            return
+        if known:
+            self.add("E5", REVIEW, f'"{typed}" is a well-known company, but the papers belong to {shown}', evidence=found,
+                     kind="famous")
+        else:
+            self.add("E5", CLEARED, f'Goes by "{typed}", registered as {shown}', evidence=found, kind="brand")
+
     def enough_proof(self):
         """B4: what the agent may rely on without a person."""
         if self.failed_lookup or self.unread:
@@ -647,7 +691,7 @@ class CaseChecks:
         found = [evidence("bank", "account holder", holder)]
         found += [evidence("cheque", "name", p) for p in printed]
         both_fine = self._acceptable(holder)
-        if all(names.small_difference(p, holder) or (both_fine and self._acceptable(p)) for p in printed):
+        if all(names.small_difference(p, holder, person=self.sole_owner) or (both_fine and self._acceptable(p)) for p in printed):
             self.add("E4", PASS, "The cheque and the bank agree", evidence=found)
         else:
             self.add("E4", REVIEW, "The cheque shows a different name from the bank's", evidence=found)
@@ -708,28 +752,51 @@ class CaseChecks:
 
 
 def check_duplicates(keys: Keys, others: list[dict]) -> tuple[Finding, list[int]]:
-    """H10. `others` holds id, status, pan, account and ids of every other case.
+    """H10. `others` holds id, status, pan, account, ids, own, decided_by and why of every other case.
 
     Returns the finding and the cases to link.
     """
-    linked, problems, branches = [], [], []
+    linked, problems, branches, clashes, refused, forgiven = [], [], [], [], [], 0
+    waiting_for_pan = False
     for other in others:
         shared_ids = set(keys.ids) & set(other["ids"])
         same_pan = bool(keys.pan) and keys.pan == other["pan"]
         same_account = bool(keys.account) and keys.account == other["account"]
+        same = bool(shared_ids or same_pan or same_account or other.get("own"))
         if shared_ids or same_pan or same_account:
             linked.append(other["id"])
+        if same and other.get("decided_by") not in (None, "", "agent"):  # a person decided that one
+            if other["status"] == "rejected":
+                refused.append(other)
+            elif other["status"] == "approved":
+                forgiven = max(forgiven, other["id"])
         if other.get("own"):
             continue  # the vendor's own earlier application isn't a stranger
         if same_pan and not shared_ids:
             branches.append(f"case {other['id']}")
-        if same_account and not same_pan:
+        if same_account and not keys.pan:
+            waiting_for_pan = True  # it could be the same business, so the PAN has to be settled first
+        elif same_account and not same_pan:
+            clashes.append(other)
             problems.append(f"case {other['id']} uses the same bank account with "
                             f"{'a different' if other['pan'] else 'an unconfirmed'} PAN")
         if shared_ids and other["status"] not in ("rejected", "closed"):
+            clashes.append(other)
             problems.append(f"case {other['id']} already uses {', '.join(sorted(shared_ids))}")
+
+    refused = [r for r in refused if r["id"] > forgiven]  # unless a person has approved them since
+    if refused:
+        last = refused[-1]
+        why = last.get("why") or "no reason given"
+        return Finding("H10", REVIEW, sentence([f"{last['decided_by']} rejected this vendor before: {why}", *problems]), kind="rejected",
+                       evidence=[evidence("case", "id", last["id"]), evidence("case", "decided by", last["decided_by"]),
+                                 evidence("case", "reason", why)]), sorted({*linked, last["id"]})
     if problems:
-        return Finding("H10", REVIEW, sentence(problems)), linked
+        first = clashes[0]
+        return Finding("H10", REVIEW, sentence(problems), kind="" if first["pan"] else "unconfirmed",
+                       evidence=[evidence("case", "id", first["id"])]), linked
+    if waiting_for_pan:
+        return Finding("H10", NOT_RUN, "Waiting for a confirmed PAN, to compare the bank account with other cases"), linked
     if not (keys.pan or keys.account or keys.ids):
         return Finding("H10", NOT_RUN, "Nothing confirmed to compare yet"), linked
     if branches:  # one PAN is one company, and it needs a GSTIN for each state

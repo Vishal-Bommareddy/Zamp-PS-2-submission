@@ -1,6 +1,6 @@
 // What a vendor sees: one form, then one page that says where things stand.
 import { $, $$, api, count, deliver, every, field, go, html, icon, pause, press, problem, select, setTitle, stillHere } from "./lib.js";
-import { leaving } from "./guest.js";
+import { demoNotice, leaving } from "./guest.js";
 import { me, setMe } from "./main.js";
 import { bubbles, openFile, picture } from "./staff.js";
 import { item, shell } from "./sidebar.js";
@@ -68,38 +68,44 @@ export async function home() {
 
 // ---------- applying ----------
 let draft = {};  // what was typed, so a look at another page doesn't lose it. Files have to be chosen again.
+// A document everyone must send sits with the others at the top. One they choose to add stays beside its number.
 const proofBlock = (p, must) => html`<div class="proof" data-proof="${p}">${PROOF[p].name ? field(PROOF[p].name, PROOF[p].label, { hint: PROOF[p].hint }) : ""}
-  ${PROOF[p].file ? upload(...PROOF[p].file) : ""}${must ? "" : html`<button type="button" class="link" data-drop="${p}">Remove</button>`}</div>`;
+  ${PROOF[p].file && !must ? upload(...PROOF[p].file) : ""}${must ? "" : html`<button type="button" class="link" data-drop="${p}">Remove</button>`}</div>`;
 
 function apply(setup, last = {}, before = 0) {  // `before`: their earlier application, if there was one
   const { accept, must } = setup.business_proof, extra = accept.filter(p => !must.includes(p));
   const least = Math.max(setup.business_proof.at_least, must.length);
   const without = must.length === 1 ? `I don't have ${PROOF[must[0]].without}` : must.length ? "I don't have all of these" : "I don't have any of these";
+  const cannot = html`${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason")}</div>`, reads = setup.reads_files;
   page(html`<h1>Apply to become a vendor</h1>
-    ${me.private ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files.</p>` : ""}
+    ${me.private && !setup.samples.length ? html`<p class="notice"><strong>This is a demo.</strong> Please use made-up details and files.</p>` : ""}
     <form class="rows" novalidate>
-      <div class="india early">${tick("together", "All my documents are in one PDF")}<p class="explain" id="together-note">Fill in your details below, then add your PDF at the end.</p></div>
-      <section><div class="say"><h2>Your business</h2></div><div><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
+      ${setup.samples.length ? html`<section class="samples"><div class="say"><h2>Pick a sample vendor</h2><p>This is a demo, and its registry only knows sample vendors. Please don't enter real details.</p></div>
+        <div><div class="picks">${setup.samples.map((s, i) => html`<button type="button" data-sample="${i}" aria-pressed="false"><strong>${s.title}</strong><span>${s.about}</span></button>`)}</div><p class="picked" role="status"></p></div></section>` : ""}
+      <div class="early">${tick("abroad", "My business is outside India")}<div class="india">${tick("together", "All my documents are in one PDF")}</div></div>
+      <section id="foreign"><div class="say"><h2>Documents</h2><p>Someone on our team will check these by hand.</p></div><div>${upload("abroad", "Proof of registration or bank document (optional)")}</div></section>
+      <section class="india" id="papers"><div class="say"><h2>Your documents</h2>${reads ? html`<p>Add these first. We'll fill in what we can read, so you have less to type.</p>` : ""}</div>
+        <div>${upload("combined", "One PDF with all your documents", ".pdf")}${must.filter(p => PROOF[p].file).map(p => html`<div data-proof="${p}">${upload(...PROOF[p].file)}</div>`)}
+        ${upload("pan_card", "PAN card")}${upload("bank_proof", "Cancelled cheque or bank letter")}${must.length ? cannot : ""}</div></section>
+      <section><div class="say"><h2>Your business</h2>${reads ? html`<p class="india">Check what we fill in, and correct anything that's wrong.</p>` : ""}</div><div><div class="grid">${field("business_name", "Name your business goes by")}${select("business_type", "Type of business", TYPES)}
         ${field("business_type_other", "Which type", { hint: "For example, a trust or society" })}
         ${field("supplies", "What you'll supply to us", { hint: "For example, shop signboards" })}${field("email", "Contact email", { type: "email", extra: "email", hint: "name@company.com" })}
-        ${select("state", "State", setup.states.map(s => [s, s]))}${select("country_pick", "Country", [...setup.countries.map(c => [c.name, c.name]), ["other", "Another country"]])}${field("country", "Which country")}${field("tax_id", "Tax number")}</div>
-        ${tick("abroad", "My business is outside India")}</div></section>
-      <section id="foreign"><div class="say"><h2>Documents</h2><p>Someone on our team will check these by hand.</p></div><div>${upload("abroad", "Proof of registration or bank document (optional)")}</div></section>
-      <section class="india"><div class="say"><h2>Proof of registration</h2>${must.length ? html`<p id="others" hidden>Add any other proof you have. It helps us decide faster.</p>` : html`<p>Choose ${least === 2 ? "at least two" : "at least one"}.</p>`}</div>
+        ${select("state", "State", setup.states.map(s => [s, s]))}${select("country_pick", "Country", [...setup.countries.map(c => [c.name, c.name]), ["other", "Another country"]])}${field("country", "Which country")}${field("tax_id", "Tax number")}</div></div></section>
+      <section class="india" id="registered"><div class="say"><h2>Proof of registration</h2>${must.length ? html`<p id="others" hidden>Add any other proof you have. It helps us decide faster.</p>` : html`<p>Choose ${least === 2 ? "at least two" : "at least one"}.</p>`}</div>
         <div><div id="proofs">${must.map(p => proofBlock(p, true))}</div>
         <div id="adders"><div class="adders">${extra.map(p => html`<button type="button" class="plain" data-add="${p}">${icon("add")}${PROOF[p].label}</button>`)}</div></div>
-        <div data-field="proof"></div>
-        ${tick("none", without)}<div id="why">${field("no_proof_reason", "Reason")}</div></div></section>
-      <section class="india"><div class="say"><h2>Tax</h2></div><div><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div>${upload("pan_card", "PAN card")}</div></section>
-      <section class="india"><div class="say"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.</p></div>
-        <div><div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div>${upload("bank_proof", "Cancelled cheque or bank letter")}</div></section>
+        <div data-field="proof"></div>${must.length ? "" : cannot}</div></section>
+      <section class="india"><div class="say"><h2>Tax</h2></div><div><div class="grid">${field("pan", "PAN", { hint: "10 characters" })}${select("enterprise_size", "MSME size (optional)", SIZES)}</div></div></section>
+      <section class="india"><div class="say"><h2>Bank account</h2><p>It must be in your business's name or, for a sole owner, your own name.${reads ? " We never fill in the account number, so please type it carefully." : ""}</p></div>
+        <div><div class="grid">${field("account_number", "Account number", { hint: "9 to 18 digits" })}${field("ifsc", "IFSC", { hint: "11 characters" })}</div></div></section>
       ${setup.custom.length ? html`<section class="india"><div class="say"><h2>Also needed</h2></div><div>${setup.custom.map(c => html`${upload(`custom:${c.id}`, c.label + (c.required ? "" : " (optional)"))}<p class="small rule">${c.rule}</p>`)}</div></section>` : ""}
-      <section id="one"><div class="say"><h2>Your documents</h2></div><div>${upload("combined", "One PDF with all your documents", ".pdf")}</div></section>
       <button class="button">Send application</button></form>`);
 
   const form = $("form");
-  files(form); watch(form);
-  ["input", "change"].forEach(kind => form.addEventListener(kind, () => { draft = { ...read(form), of: me.id }; }));
+  const keepDraft = () => { draft = { ...read(form), of: me.id }; };
+  const reader = reads ? readAhead(form, () => { arrange(); keepDraft(); }) : { chosen() {}, busy: new Set(), filled: () => ({}) };
+  files(form, reader.chosen); watch(form);
+  ["input", "change"].forEach(kind => form.addEventListener(kind, keepDraft));
   FIELDS.forEach(n => { if (last[n] && form[n]) form[n].value = last[n]; });
   if (last.country && last.country !== "India") { form.abroad.checked = true; form.country_pick.value = setup.countries.some(c => c.name === last.country) ? last.country : "other"; }
 
@@ -116,24 +122,45 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
     // With one required proof, or none, "I don't have it" clears the whole question.
     // Other proofs can still be added, because they help the person who decides.
     $("#proofs").hidden = $("#adders").hidden = none && !must.length;
-    if (must.length === 1) $(`[data-proof="${must[0]}"]`, form).hidden = none;
+    if (must.length === 1) $$(`[data-proof="${must[0]}"]`, form).forEach(part => { part.hidden = none; });
+    $("#registered").hidden = abroad || !(extra.length || must.some(p => PROOF[p].name));
     if ($("#others")) $("#others").hidden = !none || !extra.length;
     $("#why").hidden = !none;
-    $("#one").hidden = abroad || !together; $("#together-note").hidden = !together;
     $$("[data-slot]", form).forEach(box => { if (!/^(combined|abroad|custom:)/.test(box.dataset.slot)) box.hidden = together; });
+    $("[data-slot=combined]", form).hidden = !together;
   };
   form.addEventListener("change", e => { arrange(); if (e.target.name === "none") problem("proof", "", form); });
   $$("[data-add]", form).forEach(b => b.onclick = () => {
     b.hidden = true; problem("proof", "", form);
     $("#proofs").insertAdjacentHTML("beforeend", html`${proofBlock(b.dataset.add, false)}`);
-    const added = $("#proofs").lastElementChild; files(added); arrange();
+    const added = $("#proofs").lastElementChild; files(added, reader.chosen); arrange();
     $("[data-drop]", added).onclick = () => { added.remove(); b.hidden = false; };
     $("input", added).focus();
   });
   arrange();
 
-  form.onsubmit = async e => {
-    e.preventDefault();
+  $$("[data-sample]", form).forEach(b => b.onclick = async () => {
+    const s = setup.samples[b.dataset.sample], all = $$("[data-sample]", form), note = $(".picked", form);
+    all.forEach(o => { o.disabled = true; o.setAttribute("aria-pressed", o === b); });
+    note.innerHTML = html`<span class="spin"></span>${reads ? "Reading the documents" : "Filling in the form"}`;
+    try {
+      ["abroad", "none", "together"].forEach(n => { form[n].checked = false; });
+      $$("[data-field]", form).forEach(box => problem(box.dataset.field, "", form));
+      // What the documents say is read from them, like any vendor's. The rest was typed for this sample.
+      const typed = left => FIELDS.forEach(n => { if (form[n] && (!left || !form[n].value)) form[n].value = !left && reads && FROM_FILES.includes(n) ? "" : s.form[n] || ""; });
+      typed(false);
+      if (must.length !== 1 || must[0] !== "gstin") $('[data-add="gstin"]:not([hidden])', form)?.click();  // a client who doesn't insist on a GSTIN
+      arrange();
+      await Promise.all(Object.entries(s.files).map(([slot, name]) => attach(form, slot, s.vendor, name)));
+      await Promise.all(reader.busy);
+      typed(true); arrange(); keepDraft();
+      note.innerHTML = html`Filled in as <strong>${s.form.business_name}</strong>.${s.used ? " It has already applied, so this will show the duplicate check." : ""} Change anything you like, then <button type="button" class="link">go to Send</button>.`;
+      $("button", note).onclick = () => { const send = $("form>.button"); send.scrollIntoView({ block: "center", behavior: "smooth" }); send.focus({ preventScroll: true }); };
+    } catch (error) { note.textContent = error.message || "We couldn't fill it in. Please try again."; b.setAttribute("aria-pressed", "false"); }
+    all.forEach(o => { o.disabled = false; });
+  });
+
+  const check = () => {
     const none = form.none.checked && shown(form.none), softProof = none && must.length >= 2;
     const need = { business_name: "Enter your business name.", business_type: "Choose a type.", business_type_other: "Tell us which type.", supplies: "Tell us what you'll supply.", email: "Enter an email.",
       state: "Choose a state.", country_pick: "Choose a country.", country: "Enter your country.", tax_id: "Enter your tax number.", no_proof_reason: "Tell us why, so we can help.", pan: "Enter your PAN.", account_number: "Enter the account number.", ifsc: "Enter the IFSC." };
@@ -144,17 +171,27 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
       problem(box.name, v ? badFormat(box.name, v) : softProof ? "" : optional ? "Enter this number, or remove it." : "Enter this number.", form);
     });
     $$("[data-slot]", form).filter(shown).forEach(box => {
-      const number = box.closest("[data-proof]") && $("input:not([type=file])", box.closest("[data-proof]"));
+      const proof = box.closest("[data-proof]")?.dataset.proof, number = proof && $(`[data-proof="${proof}"] input:not([type=file])`, form);
       const optional = box.textContent.includes("(optional)") || softProof && !number?.value.trim();
       problem(box.dataset.field, optional || $("input", box).files[0] ? "" : "Add this file.", form);
     });
     if (shown(form.country) && /^(india|bharat)$/i.test(form.country.value.trim())) problem("country", "Untick “My business is outside India” instead.", form);
-    const given = $$("[data-proof]", form).filter(shown).length;
+    const given = new Set($$("[data-proof]", form).filter(shown).map(part => part.dataset.proof)).size;
     if (shown($("#proofs")) && !form.abroad.checked && !none && given < least) problem("proof", least === 2 ? "Add at least two of these." : "Add at least one of these.", form);
+    return !$$("[data-problem]", form).some(shown);
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!check() && reader.busy.size) {  // a file we're still reading may fill the gap
+      const send = $("form>.button"), words = send.innerHTML;
+      send.disabled = true; send.innerHTML = html`<span class="spin"></span>Reading your files`;
+      await Promise.all(reader.busy);
+      send.disabled = false; send.innerHTML = words; check();
+    }
     if (stopAtProblem(form)) return;
     const data = { country: "India", ...read(form) };
     if (form.abroad.checked && form.country_pick.value !== "other") data.country = form.country_pick.value;
-    if (await press($(".button", form), "Sending", "Sent", () => deliver("vendor/case", pack({ form: JSON.stringify(data) }, form), async () => ((await api("vendor/case"))?.id || 0) !== before))) { if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
+    if (await press($("form>.button"), "Sending", "Sent", () => deliver("vendor/case", pack({ form: JSON.stringify(data), filled: JSON.stringify(reader.filled()) }, form), async () => ((await api("vendor/case"))?.id || 0) !== before))) { if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
   };
 }
 
@@ -166,7 +203,54 @@ function stopAtProblem(form) {
   return true;
 }
 
-function files(root) {
+// ---------- reading a file as soon as it's chosen ----------
+const FROM_FILES = ["business_name", "business_type", "state", "pan", "gstin", "ifsc"];
+const SOURCE = { gst_certificate: "From your GST certificate", pan_card: "From your PAN card", bank_proof: "From your cheque or bank letter" };
+
+// Fills in empty boxes only. Anything the vendor typed or corrected is theirs, and stays.
+function readAhead(form, changed) {
+  const filled = {}, latest = {}, busy = new Set();
+  const forget = name => { delete filled[name]; $(`[data-field="${name}"] .from`, form)?.remove(); };
+  form.addEventListener("input", e => { if (filled[e.target.name]) forget(e.target.name); });
+  async function look(slot, file, sample, say) {
+    say(html`<span class="spin"></span>Reading this file`);
+    const data = new FormData(); data.append("slot", slot); data.append("file", file);
+    const found = await api("vendor/read", data).catch(() => null);
+    if (latest[slot] !== file || !form.isConnected) return;  // they have chosen another one since
+    if (!found?.read) return say(sample ? "" : "We couldn't read this one just now. Please type the details yourself.");
+    let added = 0;
+    Object.entries(found.fields).forEach(([name, { value, from }]) => {
+      const box = form[name];
+      if (slot !== "combined" && from !== slot) return;  // the wrong document for this box
+      if (!box || filled[name] || box.value.trim() && box.value.trim() !== value) return;
+      box.value = value;
+      if (!box.value) return;  // not one of the choices in this list
+      filled[name] = { from, slot }; added++; problem(name, "", form);
+      $(`[data-field="${name}"]`, form).insertAdjacentHTML("beforeend", html`<small class="from">${SOURCE[from]}</small>`);
+    });
+    say(found.note && !sample ? found.note : added ? `Filled in ${count(added, "detail")} below` : "", !!found.note && !sample);
+    changed();
+  }
+  return {
+    busy,
+    filled: () => Object.fromEntries(Object.entries(filled).filter(([name]) => shown(form[name])).map(([name, f]) => [name, f.from])),
+    chosen(input) {
+      const box = input.closest("[data-slot]"), slot = box.dataset.slot, file = input.files[0], sample = input.sample;
+      input.sample = false;
+      if (slot === "abroad" || slot.startsWith("custom:")) return;
+      // What came from the file that was here goes with it.
+      Object.keys(filled).filter(name => filled[name].slot === slot).forEach(name => { form[name].value = ""; forget(name); });
+      latest[slot] = file;
+      $(".heard", box)?.remove();
+      if (!file) return changed();
+      box.insertAdjacentHTML("beforeend", html`<p class="heard" role="status"></p>`);
+      const line = $(".heard", box), job = look(slot, file, sample, (text, look) => { line.innerHTML = html`${text}`; line.classList.toggle("look", !!look); }).finally(() => busy.delete(job));
+      busy.add(job);
+    },
+  };
+}
+
+function files(root, chosen = () => {}) {
   $$(".drop input", root).forEach(input => {
     const box = input.closest(".drop"), where = input.closest("[data-field]");
     const draw = () => {
@@ -177,12 +261,21 @@ function files(root) {
       const f = input.files[0];
       const wrong = !f ? "" : f.size > 5 * 1024 * 1024 ? "This file is larger than 5 MB." : !input.accept.split(",").some(t => f.name.toLowerCase().endsWith(t)) ? `Choose a ${allowed(input.accept)}.` : "";
       if (wrong) input.value = "";
-      draw(); problem(where.dataset.field, wrong, where.parentElement);
+      draw(); problem(where.dataset.field, wrong, where.parentElement); chosen(input);
     };
     box.ondragover = e => { e.preventDefault(); box.classList.add("over"); };
     box.ondragleave = () => box.classList.remove("over");
     box.ondrop = e => { e.preventDefault(); box.classList.remove("over"); if (!e.dataTransfer.files.length) return; input.files = e.dataTransfer.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
   });
+}
+
+// Put one of the sample documents into its upload box, as if it had been chosen from the device.
+async function attach(root, slot, vendor, name) {
+  const answer = await fetch(`/api/vendor/samples/${vendor}/${name}`);
+  if (!answer.ok) throw new Error("We couldn't get the sample documents. Please try again.");
+  const input = $(`[data-slot="${slot}"] input`, root), list = new DataTransfer();
+  list.items.add(new File([await answer.blob()], name));
+  input.sample = true; input.files = list.files; input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 const FIELDS = ["business_name", "business_type", "business_type_other", "supplies", "email", "country", "tax_id", "state", "pan", "gstin", "no_proof_reason", "company_number", "udyam", "enterprise_size", "account_number", "ifsc"];
@@ -260,7 +353,7 @@ function status(c, setup) {
   const now = list => list.filter(i => i[2].test(wanted)).sort((a, b) => wanted.search(a[2]) - wanted.search(b[2])), later = list => list.filter(i => !i[2].test(wanted) && useful(i[0])), fixes = FIX.filter(fits);
   // While a person has the case this is a chat: newest message last, box to write in below it.
   const conversation = c.messages.length ? html`<section><h2>Messages</h2><div class="talk"></div></section>` : "";
-  page(html`<h1>${asks.length ? asks.length === 1 ? "We need one more thing from you" : `We need ${count(asks.length, "thing")} from you` : c.can_edit ? "We have a question for you" : TITLES[c.status]}</h1>
+  page(html`<h1>${asks.length ? asks.length === 1 ? "We need one more thing from you" : `We need ${count(asks.length, "thing")} from you` : c.can_edit ? "We have a question for you" : TITLES[c.status]}</h1>${demoNotice(c)}
     ${asks.length ? html`<ol class="todo">${asks.map(a => { const sure = c.can_insist.find(i => i.ask === a); return html`<li>${named(a, c.custom)}${sure ? html`<div class="sure"><button type="button" class="link" data-insist="${sure.issue}" aria-pressed="false">What I sent is correct</button></div>` : ""}</li>`; })}</ol>` : NOTES[c.status] ? html`<p class="after"><span id="wait">${NOTES[c.status]}</span></p>` : ""}${c.busy ? html`<ol class="steps" aria-live="polite"></ol>` : ""}
     ${reviewing ? conversation : ""}
     ${c.can_reply ? html`<form class="panel reply" novalidate>
@@ -321,6 +414,17 @@ function status(c, setup) {
       files(box()); box().scrollIntoView({ block: "center", behavior: "smooth" }); $("input", box()).focus({ preventScroll: true });
     };
   });
+  const ready = $("[data-fix]");
+  if (ready) ready.onclick = async () => {
+    const fix = c.demo.fix;
+    ready.disabled = writing = true;
+    try {
+      Object.entries(fix.form).forEach(([n, v]) => { if (form[n]) form[n].value = v; });
+      await Promise.all(Object.entries(fix.files).map(([slot, name]) => attach(form, slot, fix.vendor, name)));
+      ready.replaceWith("Added below. Press Send.");
+      $(".button", form).scrollIntoView({ block: "center", behavior: "smooth" });
+    } catch (error) { ready.disabled = false; ready.textContent = error.message; }
+  };
   $$("[data-open]", form).forEach(b => b.onclick = () => { $("#" + b.dataset.open).hidden = false; b.hidden = true; if (c.can_edit) arrange(); $("input,select", $("#" + b.dataset.open)).focus(); });
   const arrange = () => { const other = $("[data-field=business_type_other]", form); if (other) other.hidden = form.business_type.value !== "other"; };
   form.addEventListener("change", arrange); if (c.can_edit) arrange();

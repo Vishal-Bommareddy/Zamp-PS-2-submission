@@ -5,7 +5,7 @@ from statistics import median
 
 from .checks import DOC_LABELS, VENDOR
 from .decide import APPROVED, REJECTED, RETRYING, UNDER_REVIEW, WAITING
-from .story import lower_first, short_reason
+from .story import goes_by, lower_first, short_reason
 
 ACTIONS = ("approve", "reject", "ask", "close", "reopen")
 
@@ -14,7 +14,7 @@ NEEDS = {
     "H2": "the right PAN", "H3": "the right GSTIN", "H4": "a matching PAN and GSTIN", "H5": "the right state",
     "H6": "the right IFSC", "H7.pan": "the right PAN", "H7.gstin": "the right GSTIN",
     "H7.account": "the right account number", "H8": "a GSTIN we can find", "H9": "a working bank account",
-    "H12": "the right tax number", "E1": "an account in the business's name", "E3": "a clearer description",
+    "H12": "the right tax number", "E1": "an account in the business's name", "E3": "a clearer description", "E5": "the right business name", "E5.type": "the right business type",
     "B1": "the right company number", "B2": "the right Udyam number", "C": "a document that meets your rule",
 }
 
@@ -39,7 +39,8 @@ def what_arka_did(run: dict) -> str:
     if run["rule"] == "question":
         return "Answered a question" if run["status"] == WAITING else "Passed to a person. Too many questions"
     if run["status"] == APPROVED:
-        return "Approved"
+        name = goes_by(run)
+        return f"Approved. Registered as {name}" if name else "Approved"
     if run["status"] == WAITING:
         things = needed(run["findings"])
         return f"Asked for {' and '.join(things)}" if len(things) <= 2 else f"Asked for {len(things)} things"

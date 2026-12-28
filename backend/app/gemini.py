@@ -5,6 +5,7 @@ as unavailable, so the agent retries and then gives the case to a person.
 """
 import base64
 import logging
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -26,6 +27,8 @@ CAREFUL_MODEL = "gemini-helium"  # second look, only when a reading is in doubt
 # Seconds to wait for an answer. Measured on 26 Dec 2026: Flash Lite 1 to 12 even for large photos,
 # Helium 6 to 74, and either can go silent.
 PATIENCE, CAREFUL_PATIENCE = 20, 20
+# "Busy, try again in 30 seconds" is worth waiting for. "20 requests per day, try again in 15 hours" isn't.
+GONE = re.compile(r"per day|retry in \d+h", re.IGNORECASE)
 MIME = {".pdf": "application/pdf", ".jpg": "image/jpeg", ".png": "image/png"}
 
 SAFETY = (
@@ -91,6 +94,10 @@ class Instructions(BaseModel):
     instructions: bool
 
 
+class KnownCompany(BaseModel):
+    known: bool = Field(description="True only if you are sure this is a widely known company or brand")
+
+
 class RequirementAnswer(BaseModel):
     verdict: Literal["pass", "fail", "unsure"]
     reason: str = Field(description="One short sentence")
@@ -124,6 +131,14 @@ class GeminiAI:
         self.gap = 60 / per_minute if per_minute else 0
         self.next_call, self.lock = 0.0, Lock()
         self.careful_after = 0.0  # when the careful model may be tried again
+        self.out: dict[str, float] = {}  # models whose allowance for the day is gone, and when to look again
+
+    def _is_out(self, model: str) -> bool:
+        return time.monotonic() < self.out.get(model, 0)
+
+    def spent(self) -> bool:
+        """Nothing is left to ask today, so waiting and trying again would only keep the vendor waiting."""
+        return self._is_out(self.model) and self._is_out(self.backup_model)
 
     def _wait_for_turn(self):
         """Space calls out, so we stay inside the free limit instead of hitting it."""
@@ -142,12 +157,16 @@ class GeminiAI:
         # The careful model isn't worth waiting for. Otherwise take turns with the backup.
         turns = ([(self.careful_model, None)] if careful else
                  [(self.model, 1), (self.backup_model, 8), (self.model, 15), (self.backup_model, None)])
-        if quick:  # someone is waiting for an answer in a chat
+        if quick:  # someone is waiting in a chat or in front of a form
             turns = [(self.model, 1), (self.backup_model, None)]
         silent = 0
         for model, wait in turns:
+            if self._is_out(model):
+                continue
             if not careful:
                 self._wait_for_turn()
+                if self._is_out(model):  # another file found out while this one waited
+                    continue
             try:
                 answer = self.client.interactions.create(
                     model=model,
@@ -166,6 +185,9 @@ class GeminiAI:
             except Exception as error:
                 code = getattr(error, "status_code", None) or getattr(error, "code", None)
                 log.warning("%s failed: %s %s %s", model, type(error).__name__, code, str(error)[:160])
+                if code == 429 and GONE.search(str(error)):
+                    self.out[model] = time.monotonic() + 15 * 60
+                    continue
                 dropped = type(error).__name__ == "APIConnectionError"
                 timed_out = type(error).__name__ == "APITimeoutError"
                 silent += timed_out
@@ -173,10 +195,12 @@ class GeminiAI:
                 if not (dropped or timed_out or code in (429, 500, 502, 503)) or wait is None or silent == 2:
                     raise AIUnavailable from error
                 self.sleep(0 if timed_out else 2 if dropped else wait)
+        raise AIUnavailable
 
     # ---------- what the agent asks for ----------
 
-    def read_documents(self, path: str, filename: str, custom: list[dict], careful: bool = False) -> list[Doc]:
+    def read_documents(self, path: str, filename: str, custom: list[dict], careful: bool = False,
+                       quick: bool = False) -> list[Doc]:
         """The form is never passed in, so a document can't be told what to repeat."""
         types = [f"custom:{c['id']}" for c in custom]
         prompt = READ.format(
@@ -194,7 +218,7 @@ class GeminiAI:
                 answer = self._ask(prompt, shape, file, careful=True)
             except AIUnavailable:  # out of allowance or too slow today; use the usual model for a while
                 self.careful_after = time.monotonic() + 15 * 60
-        answer = answer or self._ask(prompt, shape, file)
+        answer = answer or self._ask(prompt, shape, file, quick=quick)
         docs = []
         for found in answer.documents:
             wanted = FIELDS.get(found.type, ("details",) if found.type in types else ())
@@ -237,6 +261,13 @@ class GeminiAI:
             "- unclear: the offer is too vague to tell, such as 'various items'.\n"
             "Use 'none' for 'cited' unless the verdict is compatible.", shape)
         return Activity(answer.verdict, "" if answer.cited == "none" else answer.cited, answer.reason)
+
+    def is_known_company(self, name: str) -> bool:
+        return self._ask(
+            f"A small vendor says its business goes by this name:\n<name>{name}</name>\n"
+            "Would most people take it for a widely known company or brand, such as a large listed company or a national or "
+            "global brand? Say true only if you are sure you know that company. Ordinary words, a person's name or a name "
+            "you don't recognise is false.", KnownCompany).known
 
     def judge_requirement(self, label: str, rule: str, doc: Doc) -> Requirement:
         answer = self._ask(

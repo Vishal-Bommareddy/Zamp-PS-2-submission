@@ -29,12 +29,41 @@ export async function account() {
   if (keep) keep.onclick = async () => { if (await press(keep, "Keeping", "", () => api("account/keep", {})) && here()) account(); };
 }
 
+// Someone trying Arka alone is both the vendor and the approver, so the demo notice lets them change sides.
+// Only after pressing Try: whoever signs in with a user ID and password came as that one person.
+const BACK = "vendor-side", TRYING = "trying";
+export const cameByTry = yes => yes ? localStorage.setItem(TRYING, "1") : localStorage.removeItem(TRYING);
+const bothSides = () => me.demo && localStorage.getItem(TRYING);
+export function demoNotice(c) {
+  const mine = me.demo && me.role === "vendor", sides = mine && bothSides(), d = c.demo, unknown = d && !d.known;
+  if (!sides && !unknown && !d?.fix) return "";
+  return html`<div class="notice"><p><strong>This is a demo.</strong>${unknown ? ` Only the sample vendors are in its registry.${mine ? "" : " Pick one in the form to see a full run."}` : ""}</p>
+    <p class="links">${unknown && mine ? html`<button type="button" class="link" data-another>Start again with a sample vendor</button>` : ""}
+      ${d?.fix ? html`<button type="button" class="link" data-fix>${d.fix.label}</button>` : ""}
+      ${sides ? html`<button type="button" class="link" data-side="approver" data-case="${c.id}">See what the approver sees</button>` : ""}</p></div>`;
+}
+export const wayBack = () => {
+  const uid = bothSides() && me.role === "approver" && sessionStorage.getItem(BACK);
+  return uid ? html`<p class="notice"><strong>This is a demo.</strong> You're the approver now. <button type="button" class="link" data-side="vendor">Go back to ${uid}</button></p>` : "";
+};
+addEventListener("click", async e => {
+  if (e.target.closest?.("[data-another]")) return leaving("new");
+  const b = e.target.closest?.("[data-side]"); if (!b || b.disabled) return;
+  const watch = b.dataset.side === "approver", uid = watch ? me.uid : sessionStorage.getItem(BACK);
+  b.disabled = true;
+  try {
+    const user = await api("demo", watch ? { role: "approver" } : { role: "vendor", back: uid });
+    watch ? sessionStorage.setItem(BACK, uid) : sessionStorage.removeItem(BACK);
+    setMe(user); go(watch ? `/case/${b.dataset.case}/live` : "/");
+  } catch (error) { b.textContent = error.message; }
+});
+
 // Signing out, or starting as another vendor: say what stays and what goes, before anything happens.
 export async function leaving(to) {
   const vendor = me.role === "vendor", out = to === "out";
   const next = async () => {
     if (out) return endSession();
-    setMe(await api("demo", { role: "vendor" })); go("/");
+    setMe(await api("demo", { role: "vendor" })); cameByTry(true); go("/");
   };
   let d;
   try {

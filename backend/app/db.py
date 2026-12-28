@@ -65,6 +65,16 @@ CREATE TABLE IF NOT EXISTS uploads (
     read_twice INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS readings (  -- files read before Send, see readings.py. Kept for a day
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sha TEXT NOT NULL,                -- of the file's contents. The file itself isn't kept
+    custom TEXT NOT NULL,             -- the client's own documents the AI was told about
+    docs TEXT,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS read_days (day TEXT PRIMARY KEY, reads INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
     case_id INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
@@ -111,6 +121,7 @@ CREATE TABLE IF NOT EXISTS spaces (   -- one private copy for each person who pr
     last_used TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS readings_file ON readings(user_id, sha);
 CREATE INDEX IF NOT EXISTS events_case ON events(case_id, id);
 CREATE INDEX IF NOT EXISTS uploads_case ON uploads(case_id);
 CREATE INDEX IF NOT EXISTS messages_case ON messages(case_id);
@@ -135,6 +146,8 @@ class Database:
             for table, column, kind in (("cases", "message_seen", "INTEGER NOT NULL DEFAULT 0"),
                                         ("messages", "pressure", "INTEGER NOT NULL DEFAULT 0"),
                                         ("cases", "insisted", "TEXT NOT NULL DEFAULT '[]'"),
+                                        # which details Arka filled in, and from which document
+                                        ("cases", "filled", "TEXT NOT NULL DEFAULT '{}'"),
                                         ("users", "space", "TEXT NOT NULL DEFAULT ''"),  # see copies.py
                                         ("cases", "space", "TEXT NOT NULL DEFAULT ''"),
                                         ("users", "demo", "INTEGER NOT NULL DEFAULT 0"),
@@ -196,7 +209,7 @@ def _plain(value):
 
 
 JSON_COLUMNS = {"setup", "form", "attempts", "open_issues", "asks", "instructions_in", "insisted", "ids", "linked",
-                "docs", "findings", "reasons", "data"}
+                "docs", "findings", "reasons", "data", "filled"}
 
 
 def as_dict(row) -> dict | None:

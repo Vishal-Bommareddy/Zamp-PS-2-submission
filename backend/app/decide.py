@@ -7,7 +7,7 @@ APPROVED, WAITING, UNDER_REVIEW = "approved", "waiting", "review"
 RETRYING, REJECTED = "retrying", "rejected"
 
 # Missing, wrong or mistyped paperwork. We ask for these before troubling a person.
-PAPERWORK = ("H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "H12")
+PAPERWORK = ("H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "H12", "E5")
 # A person should see these at once, whatever else is missing.
 URGENT = ("D3", "H10")
 

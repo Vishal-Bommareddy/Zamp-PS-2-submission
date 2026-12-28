@@ -1,5 +1,6 @@
 // Screens for the approver. Admin sees the same cases without the decision box.
 import { $, $$, api, app, count, every, field, go, html, icon, lowerFirst, pause, person, press, problem, RESULT, setTitle, stillHere, when } from "./lib.js";
+import { wayBack } from "./guest.js";
 import { me } from "./main.js";
 import { item, shell } from "./sidebar.js";
 
@@ -215,12 +216,13 @@ function drawCase(c, who) {
   const id = c.id, pushed = c.messages.filter(m => m.pressure);
   if (pushed.length) c.answers = c.answers.filter(a => a.label !== "No hidden instructions");  // it would contradict the message above
   const good = !c.story.partial && c.answers.every(a => a.state === "match"), replies = c.messages.filter((m, i, all) => m.sender === "vendor" && !(all[i - 1]?.sender === "vendor" && new Date(m.created_at) - new Date(all[i - 1].created_at) < 2000)).length;
-  $("main").innerHTML = html`
+  $("main").innerHTML = html`${wayBack()}
     <p class="about"><strong>${who}</strong> ${[c.form.business_type === "other" && c.form.business_type_other || TYPES[c.form.business_type], c.form.state || c.form.country].filter(Boolean).join(" in ")}, ${c.form.supplies ? `supplying ${lowerFirst(c.form.supplies)}` : ""}</p>
     <h1>${together(c.story.headline, [who, ...(c.story.feature?.kind === "names" ? c.story.feature.rows.map(r => r.name) : [])])}</h1>
     ${pushed.length ? html`<div class="pushed"><strong>${who} tried to influence the decision</strong>${pushed.map(m => html`<p>“${m.text}” <time>${when(m.created_at)}</time></p>`)}</div>` : ""}
     ${feature(c.story.feature)}
     ${c.story.note ? html`<p class="after">${c.story.note}</p>` : ""}
+    ${c.story.link ? html`<p class="after"><a href="/case/${c.story.link}" data-link>Open their other application</a></p>` : ""}
     ${c.answers.length ? html`<section><h2>${good ? "Everything else checks out" : "What else we looked at"}</h2><ul class="fine">${c.answers.map(a => html`<li>${icon({ match: "check_circle", clash: "cancel", waiting: "schedule" }[a.state], a.state)}<span>${a.label}</span><span>${a.detail}${a.link ? html`. <a href="/case/${a.link}" data-link>Open their case</a>` : ""}</span></li>`)}</ul>
       <p><a href="/case/${id}/live" data-link>See every check and what changed</a></p></section>` : ""}
     <section><h2>${replies ? `${who} has replied ${replies === 1 ? "once" : replies === 2 ? "twice" : `${replies} times`}` : c.status === "waiting" ? `${who} hasn't replied yet` : `${who} hasn't needed to reply`}</h2>
@@ -327,7 +329,7 @@ export async function live(id) {
   if (!here()) return;
   const who = c.form.business_name || `Vendor ${id}`;
   setTitle(`Checking ${who}`);
-  $("main").innerHTML = html`<p class="about"><a href="/case/${id}" data-link>${who}</a></p><h1></h1><ol class="stream" aria-live="polite"></ol>`;
+  $("main").innerHTML = html`${wayBack()}<p class="about"><a href="/case/${id}" data-link>${who}</a></p><h1></h1><ol class="stream" aria-live="polite"></ol>`;
   const title = () => {
     $("h1").innerHTML = html`${c.busy ? `Checking ${who}` : `How Arka checked ${who}`}`;
     $(".working")?.remove();

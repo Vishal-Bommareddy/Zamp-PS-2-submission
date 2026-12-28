@@ -10,16 +10,18 @@ from pathlib import Path
 
 from . import ids
 from .ai import AIUnavailable, Doc
-from .checks import CAN_INSIST, DOC_LABELS, ERROR, FINE, FORM_LABELS, VENDOR, CaseChecks, Finding, check_duplicates, sentence
+from .checks import (CAN_INSIST, DOC_LABELS, ERROR, FIELD_LABELS, FINE, FORM_LABELS, VENDOR, CaseChecks, Finding, a,
+                     check_duplicates, sentence)
 from .copies import BUSY, Copies, unused
 from .db import Database, as_dict, insert, now, stamp, update
 from .decide import APPROVED, REJECTED, RETRYING, UNDER_REVIEW, WAITING, decide
 from .form_setup import PRESETS, FormSetup
 from .history import steps, summary
 from .mail import MailError
+from .readings import FILLS, PLACE, Readings, fill_in
 from .rules_only import better, judge
 from .settings import Settings
-from .story import answers, document_for, lead_problem, short_reason, suggested_ask, tell
+from .story import answers, document_for, goes_by, lead_problem, short_reason, suggested_ask, tell
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +88,7 @@ class Cases:
     def __init__(self, db: Database, settings: Settings, lookups, ai, sleep=time.sleep, mailer=None):
         self.mailer = mailer
         self.db, self.settings, self.lookups, self.ai, self.sleep = db, settings, lookups, ai, sleep
+        self.readings = Readings(db, ai, settings)
 
     # ---------- client setup ----------
 
@@ -101,20 +104,43 @@ class Cases:
             insert(db, "events", actor=by, kind="setup", text=f"Changed the form setup to {setup.name}",
                    data=setup.model_dump(), created_at=stamp())
 
+    def gstins_in_use(self, space: str) -> set[str]:
+        """Applying with one of these again would be a duplicate."""
+        with self.db.read() as db:
+            return {as_dict(r)["form"].get("gstin") for r in db.execute(
+                "SELECT form FROM cases WHERE space = ? AND status NOT IN (?, ?)", [space, REJECTED, CLOSED])}
+
     # ---------- vendor ----------
 
-    def submit(self, vendor: dict, form: dict, files: list[dict]) -> int:
-        """`files`: [{"slot", "filename", "path"}]"""
+    @staticmethod
+    def _may_apply(db, vendor: dict):
+        last = db.execute("SELECT status FROM cases WHERE vendor_id = ? AND space = ? ORDER BY id DESC LIMIT 1",
+                          [vendor["id"], vendor.get("space", "")]).fetchone()
+        if last and last["status"] not in (REJECTED, CLOSED):
+            raise CaseError("You already have an application")
+
+    def read_ahead(self, vendor: dict, slot: str, filename: str, content: bytes, ending: str) -> dict:
+        """Reads a file they just chose, to fill in the form. It checks nothing and decides nothing."""
+        with self.db.read() as db:
+            self._may_apply(db, vendor)
+        docs = self.readings.ahead(vendor, content, ending, filename, custom_documents(self.current_setup().model_dump()))
+        if docs is None:
+            return {"read": False, "fields": {}, "note": ""}
+        return {"read": True, "fields": fill_in(docs), "note": first_look(slot, docs)}
+
+    def submit(self, vendor: dict, form: dict, files: list[dict], filled: dict | None = None) -> int:
+        """`files`: [{"slot", "filename", "path"}]. `filled`: the details Arka filled in, and from which document."""
         form, setup = clean_form(form), self.current_setup()
+        filled = {k: v for k, v in (filled or {}).items() if k in FILLS and form.get(k) and v in PLACE.values()}
         with self.db.open() as db:
-            last = db.execute("SELECT status FROM cases WHERE vendor_id = ? AND space = ? ORDER BY id DESC LIMIT 1",
-                              [vendor["id"], vendor.get("space", "")]).fetchone()
-            if last and last["status"] not in (REJECTED, CLOSED):
-                raise CaseError("You already have an application")
+            self._may_apply(db, vendor)
             case_id = insert(db, "cases", vendor_id=vendor["id"], setup=setup.model_dump(), form=form,
-                             status=CHECKING, created_at=stamp(), updated_at=stamp(), space=vendor.get("space", ""))
+                             filled=filled, status=CHECKING, created_at=stamp(), updated_at=stamp(), space=vendor.get("space", ""))
             self._save_files(db, case_id, files)
             self._log(db, case_id, vendor["uid"], "submitted", "Submitted the application")
+            if filled:
+                names = [WHAT_CHANGED.get(k, k.upper()).replace("the name your business goes by", "business name") for k in filled]
+                self._log(db, case_id, "agent", "filled", f"Filled in from their documents: {', '.join(names)}")
         return case_id
 
     def withdraw_all(self, vendor: dict) -> list[str]:
@@ -177,7 +203,9 @@ class Cases:
             fixes = {f["slot"] for f in files} - {SUPPORTING}
             # A new file or correction is checked afresh; what they insisted on before no longer applies to it.
             kept = [i for i in case["insisted"] if not replaced(i, fixes, bool(different))]
-            update(db, "cases", case_id, form=case["form"] | changes, status=CHECKING,
+            # A detail they changed, or a new file to compare it with, makes that comparison a real one again.
+            filled = {k: v for k, v in case["filled"].items() if k not in different and not fixes & {v, "combined"}}
+            update(db, "cases", case_id, form=case["form"] | changes, status=CHECKING, filled=filled,
                    insisted=list(dict.fromkeys(kept + insist)),
                    form_scanned=0 if different else case["form_scanned"], replies=case["replies"] + 1,
                    pending_reply="changes" if changes or fixes else "insist" if insist else "message" if text else "extra",
@@ -361,10 +389,13 @@ class Cases:
         with self.db.open() as db:
             case = self._case(db, case_id)
             uploads = self._uploads(db, case_id)
+        spent = getattr(self.ai, "spent", lambda: False)
+        if failures and spent():
+            failures = ["The AI's free allowance for today is used up"]
         checks = CaseChecks(
             setup=FormSetup(**case["setup"]), form=case["form"], slots={u["slot"] for u in uploads},
             docs=current_documents(uploads), unread=any(u["docs"] is None for u in uploads) or bool(failures),
-            instructions_in=case["instructions_in"], insisted=case["insisted"], lookups=self.lookups, ai=self.ai,
+            instructions_in=case["instructions_in"], insisted=case["insisted"], filled=case["filled"], lookups=self.lookups, ai=self.ai,
             on_finding=lambda f: self._show(case_id, run_id, f))
         for failure in failures:
             checks.add("AI", ERROR, failure)
@@ -376,12 +407,15 @@ class Cases:
             if case["status"] not in BUSY:
                 return case["status"]  # another worker finished it first
             others = [as_dict(r) for r in db.execute(
-                "SELECT id, status, pan, account, ids, vendor_id = ? AS own FROM cases WHERE id != ? AND space = ?",
+                "SELECT id, status, pan, account, ids, vendor_id = ? AS own, decided_by, (SELECT text FROM events WHERE "
+                "case_id = cases.id AND kind = 'reject' ORDER BY id DESC LIMIT 1) AS why FROM cases WHERE id != ? AND space = ? ORDER BY id",
                 [case["vendor_id"], case_id, case["space"]])]
+            for other in others:
+                other["why"] = (other["why"] or "").removeprefix("Rejected: ")
             duplicate, linked = check_duplicates(checks.keys, others)
             findings.append(duplicate)
             self._log(db, case_id, "agent", "finding", duplicate.text, duplicate.to_dict(), run_id)
-            return self._conclude(db, case, run_id, findings, checks, linked, tries_left)
+            return self._conclude(db, case, run_id, findings, checks, linked, tries_left and not spent())
 
     def _conclude(self, db, case, run_id, findings: list[Finding], checks, linked, tries_left) -> str:
         attempts = dict(case["attempts"])
@@ -456,7 +490,7 @@ class Cases:
         return f"{start}\n\n{listed(asks)}"
 
     def _read_uploads(self, case) -> list[str]:
-        custom = [{"id": c["id"], "label": c["label"]} for c in case["setup"]["custom"]]
+        custom = custom_documents(case["setup"])
         with self.db.open() as db:
             unread = [u for u in self._uploads(db, case["id"]) if u["docs"] is None]
         if not unread:
@@ -464,9 +498,10 @@ class Cases:
 
         def read(upload) -> bool:
             extra, twice = upload["slot"] == SUPPORTING, False
+            earlier = None if extra else self.readings.take(case["vendor_id"], upload["path"], custom)
             try:
-                docs = ([self.ai.describe_document(upload["path"])] if extra
-                        else self.ai.read_documents(upload["path"], upload["filename"], custom))
+                docs = earlier or ([self.ai.describe_document(upload["path"])] if extra
+                                   else self.ai.read_documents(upload["path"], upload["filename"], custom))
             except AIUnavailable:
                 return False
             if extra:
@@ -478,7 +513,7 @@ class Cases:
                 update(db, "uploads", upload["id"], docs=[asdict(d) for d in docs], read_twice=int(twice))
                 kinds = " and ".join(READABLE.get(d.type, "a document you asked for") for d in docs)
                 self._log(db, case["id"], "agent", "reading", f"Read {upload['filename']}, a supporting document"
-                          if extra else f"Read {upload['filename']}: found {kinds}")
+                          if extra else f"Read {upload['filename']}{' when it was chosen' if earlier else ''}: found {kinds}")
                 if twice:
                     self._log(db, case["id"], "agent", "reading",
                               f"Read {upload['filename']} a second time to be sure")
@@ -844,6 +879,8 @@ class Cases:
     def _email(self, db, case, milestone, reasons: list[str]):
         """Saved with the decision; send_emails() posts it afterwards."""
         name = " ".join(called(case["id"], case["form"]).split())  # no line breaks in a subject
+        if other := goes_by(self._last_run(db, case["id"])):
+            name = f"{other} (applied as {name})"
         subject = {APPROVED: f"{name} is clear to proceed", UNDER_REVIEW: f"{name} needs your decision",
                    REJECTED: f"{name} was rejected", ON_HOLD: f"{name} is on hold"}[milestone]
         opening = {APPROVED: "This vendor is approved. You can go ahead with them.",
@@ -886,14 +923,14 @@ def issue_label(issue: str, setup: dict) -> str:
     custom = {c["id"]: c["label"] for c in setup["custom"]}
     if item.removeprefix("custom:") in custom:
         return custom[item.removeprefix("custom:")]
-    return {"H12": "tax number", "H7.pan": "PAN", "H7.gstin": "GSTIN", "H8": "GSTIN", "B1": "company or LLP number",
+    return {"H12": "tax number", "E5": "business name", "E5.type": "business type", "H7.pan": "PAN", "H7.gstin": "GSTIN", "H8": "GSTIN", "B1": "company or LLP number",
             "B2": "Udyam number"}.get(issue, "bank account details")
 
 
 def replaced(issue: str, slots: set[str], corrected: bool) -> bool:
     """Did this reply bring something new for the issue?"""
     check, _, item = issue.partition(".")
-    if check in ("H12", "H7", "H8", "H9", "B1", "B2"):
+    if check in ("H12", "H7", "H8", "H9", "B1", "B2", "E5"):
         return corrected or bool(slots)
     return bool(slots & {item, f"custom:{item}", "combined"})
 
@@ -923,6 +960,25 @@ def safe_about(doc: Doc) -> str:
     about = re.sub(r"\ban official (?=[^aeiou])", "a ", about, flags=re.IGNORECASE)  # it likes this word, and can't know
     about = re.sub(r"\bofficial ", "", about, flags=re.IGNORECASE)
     return "" if doc.instructions or len(about) > 140 or VOUCHES.search(about) else about
+
+
+def custom_documents(setup: dict) -> list[dict]:
+    return [{"id": c["id"], "label": c["label"]} for c in setup["custom"]]
+
+
+def first_look(slot: str, docs: list[Doc]) -> str:
+    """Something the vendor can put right before sending. It's one quick reading, so it only suggests."""
+    if slot not in PLACE.values():
+        return ""
+    label, right = DOC_LABELS[slot], [d for d in docs if PLACE.get(d.type) == slot]
+    if not right:
+        seen = [d.type for d in docs if d.type in READABLE and d.type != "unknown"]
+        return f"This looks like {READABLE[seen[0]]}. We need {a(label)} here." if seen else \
+            f"This doesn't look like {a(label)}. Please check the file."
+    key = {"gst_certificate": "gstin", "pan_card": "pan"}.get(slot)
+    if key and not all(d.fields.get(key) for d in right):
+        return f"We couldn't read the {FIELD_LABELS[key]}. Send a clearer copy if you have one."
+    return ""
 
 
 def current_documents(uploads: list[dict]) -> list[Doc]:

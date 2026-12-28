@@ -42,10 +42,11 @@ class Reply:
 class NoAI:
     """Used when there is no key. The agent then retries and asks a person."""
 
-    def read_documents(self, path: str, filename: str, custom: list[dict], careful: bool = False) -> list[Doc]:
+    def read_documents(self, path: str, filename: str, custom: list[dict], careful: bool = False,
+                       quick: bool = False) -> list[Doc]:
         """Never receives the form, so a document can't be told what to repeat.
 
-        `careful` asks for a second, stronger reading.
+        `careful` asks for a second, stronger reading. `quick` gives up sooner, because someone is waiting.
         """
         raise AIUnavailable
 
@@ -57,6 +58,10 @@ class NoAI:
         raise AIUnavailable
 
     def judge_activity(self, supplies: str, activities: list[str]) -> Activity:
+        raise AIUnavailable
+
+    def is_known_company(self, name: str) -> bool:
+        """Would most people take this name for a big company or brand? It can only send a case to a person."""
         raise AIUnavailable
 
     def judge_requirement(self, label: str, rule: str, doc: Doc) -> Requirement:

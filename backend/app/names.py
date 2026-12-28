@@ -120,17 +120,64 @@ def match_any(returned: str | None, registered: str | None, person: bool) -> str
     return (match_person if person else match_business)(returned, registered)
 
 
-def small_difference(a: str | None, b: str | None) -> bool:
-    """Used only for the cheque, never to decide who gets paid."""
+def _ending(words: list[str]) -> list[str]:
+    n = len(words)
+    while n > 1 and words[n - 1] in LEGAL_ENDINGS:
+        n -= 1
+    return words[n:]
+
+
+def company_type(legal_name: str | None) -> str:
+    """What a registered name says about the business: '... Private Limited' is a private company."""
+    ending = _ending(tidy(legal_name))
+    if ending[-1:] == ["LLP"]:
+        return "llp"
+    if ending[-1:] == ["LIMITED"]:
+        return "private_company" if "PRIVATE" in ending else "public_company"
+    return ""
+
+
+def same_name(typed: str | None, registered: str | None) -> bool:
+    """The name a business goes by, against one in its registration. "Private Limited" may be left out, not changed."""
+    a, b = tidy(typed), tidy(registered)
+    if not a or not b:
+        return False
+    end_a, end_b = _ending(a), _ending(b)
+    core = lambda words, end: "".join(words[:len(words) - len(end)])
+    return core(a, end_a) == core(b, end_b) and end_a in ([], end_b)
+
+
+def small_difference(a: str | None, b: str | None, person: bool = True) -> bool:
+    """Used only for the cheque, never to decide who gets paid.
+
+    Allowed: a cut-off end, a missing or shortened middle name, an initial, or one misread letter.
+    """
     if MATCH in (match_business(a, b), match_business(b, a)):
         return True
-    if match_person(a, b) != NONE and match_person(b, a) != NONE:
+    if bool(JOINT_MARKS.search((a or "").upper())) != bool(JOINT_MARKS.search((b or "").upper())):
+        return False  # one of them names two people
+    if person and (MATCH in (match_person(a, b), match_person(b, a)) or _initials_fit(tidy(a), tidy(b))):
         return True
     x, y = tidy(a), tidy(b)
     if len(x) != len(y):
         return False
     different = [(p, q) for p, q in zip(x, y) if p != q]
     return len(different) == 1 and _one_letter_apart(*different[0])
+
+
+def _initials_fit(x: list[str], y: list[str]) -> bool:
+    """'S VERMA' and 'SUNITA VERMA': every word has a partner, and at least one is the same in full."""
+    short, long = sorted((x, y), key=len)
+    if len(short) < 2 or len(long) - len(short) > 1:
+        return False
+    left, same = list(long), 0
+    for word in sorted(short, key=lambda w: w not in long):
+        partner = word if word in left else next((w for w in left if _fits(word, w)), None)
+        if not partner:
+            return False
+        left.remove(partner)
+        same += word == partner and len(word) > 1
+    return same > 0
 
 
 def _one_letter_apart(p: str, q: str) -> bool:

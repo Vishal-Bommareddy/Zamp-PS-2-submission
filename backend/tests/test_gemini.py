@@ -91,6 +91,26 @@ class APIConnectionError(Exception):
     pass
 
 
+def test_when_the_days_allowance_is_gone_nobody_waits():
+    gone = [Refused(429), Refused(429)]
+    for error in gone:
+        error.args = ("Rate limit exceeded (limit: 500 requests per day on Free Tier). Please retry in 15h23m52s",)
+    ai, google, waits = connect(*gone, {"instructions": False})
+    for _ in range(2):  # the second time it doesn't even ask
+        with pytest.raises(AIUnavailable):
+            ai.has_instructions(["x"])
+    assert len(google.calls) == 2 and waits == [] and ai.spent()
+
+
+def test_a_case_goes_to_a_person_at_once_when_the_allowance_is_gone(tmp_path):
+    from samples.run import Bench
+    from samples.vendors import VENDORS
+    bench = Bench(tmp_path, ai_down=True)
+    bench.ai.spent = lambda: True
+    _, case_id, status = bench.submit(VENDORS["V1"])
+    assert status == "review" and len(bench.view(case_id)["runs"]) == 1
+
+
 def test_a_dropped_connection_is_tried_again_quickly():
     ai, google, waits = connect(APIConnectionError(), {"instructions": False})
     assert ai.has_instructions(["x"]) is False

@@ -57,6 +57,27 @@ def test_each_visitor_has_their_own_samples_and_decisions(site):
     assert listed(rohan) == before[id(rohan)] and listed(boss) == before[id(boss)]
 
 
+def test_a_visitor_is_offered_a_sample_vendor_and_can_fetch_only_its_files(site):
+    vendor, _ = visit(site, "vendor")
+    offered = vendor.get("/api/vendor/form").json()["samples"]
+    assert [s["id"] for s in offered] == ["clean", "wrong_document", "brother", "caterer"]
+    clean = offered[0]
+    for name in clean["files"].values():
+        assert vendor.get(f"/api/vendor/samples/{clean['vendor']}/{name}").status_code == 200
+    for path in (f"{clean['vendor']}/index.json", "../simulated.json", "x/gst_certificate.pdf", f"{clean['vendor']}/..%2Findex.json"):
+        assert vendor.get(f"/api/vendor/samples/{path}").status_code == 404
+    assert send(vendor, form=clean["form"]).status_code == 200
+    assert vendor.get("/api/vendor/case").json()["demo"]["known"]
+    other = visit(site, "vendor")[0].get("/api/vendor/form").json()["samples"][0]
+    assert other["vendor"] == clean["vendor"] and not other["used"], "another visitor's choice doesn't matter"
+
+
+def test_a_made_up_gstin_gets_the_demo_message(site):
+    vendor, _ = visit(site, "vendor")
+    send(vendor, form=VENDORS["V1"]["form"] | {"gstin": "29AAACZ9999Z1Z5"})
+    assert vendor.get("/api/vendor/case").json()["demo"] == {"known": False, "fix": None}
+
+
 def test_nobody_can_open_a_case_from_another_copy(site):
     """Every address that takes a case number, tried by everyone it doesn't belong to."""
     boss, owner, (asha, _), (rohan, _) = real(site, "boss"), real(site, "owner"), visit(site, "approver"), visit(site, "approver")

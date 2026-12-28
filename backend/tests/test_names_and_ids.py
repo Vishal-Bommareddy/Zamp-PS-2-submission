@@ -1,7 +1,7 @@
 import pytest
 
 from app import ids
-from app.names import judge_holder, match_business, match_person, small_difference
+from app.names import judge_holder, match_business, match_person, same_name, small_difference
 
 NILGIRI = "Nilgiri Office Supplies Private Limited"
 
@@ -95,6 +95,25 @@ def test_cheque_differences():
     assert small_difference("RAKESH KUMAR SHARMA", "MR RAKESH KR SHARMA")
     assert small_difference("RAKASH SHARMA", "RAKESH SHARMA")  # one misread letter
     assert not small_difference("VERMA SIGNS", "VIKAS VERMA")
+    assert small_difference("S VERMA", "SUNITA VERMA")  # cheques often print initials
+
+
+@pytest.mark.parametrize("cheque, bank, person", [
+    ("NILGIRI HOTELS PRIVATE LIMITED", "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED", False),
+    ("NILGIRI SUPPLIES PRIVATE LIMITED", "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED", False),
+    ("RAKESH GUPTA", "MR RAKESH KR SHARMA", True), ("SUNITA SHARMA", "MRS SUNITA VERMA", True),
+    ("SUNITA VERMA AND VIKAS VERMA", "MRS SUNITA VERMA", True), ("VERMA", "SUNITA VERMA", True)])
+def test_a_cheque_in_another_name_is_not_a_small_difference(cheque, bank, person):
+    assert not small_difference(cheque, bank, person) and not small_difference(bank, cheque, person)
+
+
+@pytest.mark.parametrize("typed, registered, same", [
+    ("Nilgiri Office Supplies", NILGIRI, True), ("Nilgiri Office Supplies Pvt Ltd", NILGIRI, True),
+    ("Nilgiri Office Supplies Limited", NILGIRI, False), ("Nilgiri Office Supplies LLP", NILGIRI, False),
+    ("DeskKart", NILGIRI, False), ("Reliance Industries Limited", NILGIRI, False),
+    ("Sharma Displays Pvt Ltd", "Sharma Displays", False), ("Private Limited", NILGIRI, False)])
+def test_the_name_they_go_by(typed, registered, same):
+    assert same_name(typed, registered) == same
 
 
 def test_gstin():

@@ -19,6 +19,7 @@ from .auth import TICKET_DAYS, Accounts, AuthError
 from .cases import SUPPORTING, CaseError, Cases, NotFound
 from .copies import remove
 from .db import Database
+from .demo_samples import DemoSamples
 from .files import FileError, check_file, first_page, store_file
 from .form_setup import PRESETS, PROOF_LABELS, FormSetup
 from .gemini import DEFAULT_MODEL, GeminiAI
@@ -84,6 +85,8 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     db = Database(settings.db_path)
     accounts = Accounts(db, settings)
     cases = Cases(db, settings, lookups or SimulatedLookups(), ai or NoAI(), mailer=mailer, **({"sleep": sleep} if sleep else {}))
+
+    samples = DemoSamples(settings.demo and getattr(cases.lookups, "simulated", False))
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -280,24 +283,41 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
     def vendor_form(user: dict = Depends(vendor)):
         """What to ask. The rule text helps the vendor send the right document."""
         setup = cases.current_setup()
-        return {"business_proof": setup.business_proof.model_dump(), "proof_labels": PROOF_LABELS,
+        return {"samples": samples.offer(cases.gstins_in_use(user["space"])) if samples.vendors else [], "reads_files": cases.readings.on(),
+                "business_proof": setup.business_proof.model_dump(), "proof_labels": PROOF_LABELS,
                 "custom": [c.model_dump(include={"id", "label", "rule", "required"}) for c in setup.custom],
                 "states": sorted(GST_STATES.values()),
                 "countries": [{"name": c, "label": label, "hint": hint} for c, (label, hint, _) in COUNTRIES.items()]}
 
     @app.get("/api/vendor/case")
     def vendor_case(user: dict = Depends(vendor)):
-        return cases.vendor_view(user)
+        view = cases.vendor_view(user)
+        return view and view | {"demo": samples.note(view, cases.lookups)}
+
+    @app.get("/api/vendor/samples/{sample}/{name}")
+    def sample_file(sample: str, name: str, user: dict = Depends(vendor)):
+        path = samples.file(sample, name)
+        if not path or not path.is_file():
+            raise NotFound
+        return FileResponse(path)
 
     @app.get("/api/vendor/files/{upload_id}")
     def own_file(upload_id: int, preview: bool = False, user: dict = Depends(vendor)):
         return show(cases.own_file(user, upload_id), preview)
 
+    @app.post("/api/vendor/read")
+    def read_file(slot: str = Form(...), file: UploadFile = File(...), user: dict = Depends(vendor)):
+        """Reads one file to fill in the form. Only the reading is kept, not the file."""
+        if slot not in SLOTS - {SUPPORTING}:
+            raise FileError("Unknown document type")
+        content, name = file.file.read(settings.max_file_mb * 1024 * 1024 + 1), Path(file.filename or "").name[:120]
+        return cases.read_ahead(user, slot, name, content, check_file(name, content, settings.max_file_mb))
+
     @app.post("/api/vendor/case")
-    def submit(background: BackgroundTasks, form: str = Form(...), slots: str = Form("[]"),
+    def submit(background: BackgroundTasks, form: str = Form(...), slots: str = Form("[]"), filled: str = Form("{}"),
                files: list[UploadFile] = File([]), user: dict = Depends(vendor)):
         data, saved = form_data(form), save_files(files, slots)
-        case_id = keep_or_delete(saved, lambda: cases.submit(user, data, saved))
+        case_id = keep_or_delete(saved, lambda: cases.submit(user, data, saved, form_data(filled)))
         accounts.name_guest(user, str(data.get("business_name", "")), case_id)
         background.add_task(work_on, case_id)
         return {"id": case_id}

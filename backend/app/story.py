@@ -4,7 +4,7 @@ from .names import tidy
 from .tax_ids import known, the
 
 # Which problem leads the page when there are several.
-ORDER = ["D3", "E1", "H10", "H8", "E3", "E2", "E4", "H9", "H12", "H11", "B4", "B1", "B2", "B3", "C",
+ORDER = ["D3", "E1", "H10", "E5", "H8", "E3", "E2", "E4", "H9", "H12", "H11", "B4", "B1", "B2", "B3", "C",
          "H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "AI"]
 
 # The queue shows one short line per vendor.
@@ -21,7 +21,7 @@ SHORT_HOLDER = {"stranger": "Account in another name", "unsure": "Account name i
 # "Everything else checks out": the questions we asked, and the checks behind each.
 QUESTIONS = [
     ("business", "Real, active business", ("H3", "H4", "H5", "H8", "H12", "B1", "B2", "B3", "B4", "H11")),
-    ("owner", "Registered to", ("E2",)),
+    ("owner", "Registered to", ("E2", "E5")),
     ("documents", "Documents match the form", ("H1", "D1", "D2", "H2", "H6", "H7")),
     ("bank", "Bank account is theirs", ("H9", "E1", "E4")),
     ("activity", "Sells what we're buying", ("E3",)),
@@ -72,6 +72,12 @@ def lead_problem(case: dict, run: dict | None) -> dict | None:
     return (tired or found or [None])[0]
 
 
+def goes_by(run: dict | None) -> str:
+    """The registered name, when it isn't the one they typed."""
+    f = next((f for f in (run or {}).get("findings", []) if f["check"] == "E5" and f.get("kind") in ("brand", "famous", "claims")), None)
+    return value(f, "registry", "registered name")
+
+
 def short_reason(case: dict, run: dict | None, silent: bool = False) -> str:
     if silent:
         return "No reply for a week"
@@ -79,9 +85,14 @@ def short_reason(case: dict, run: dict | None, silent: bool = False) -> str:
         return "Being checked now"
     f = lead_problem(case, run)
     if not f:
-        return "Every check passed" if case["status"] == "approved" else ""
+        name = goes_by(run)
+        return (f"Registered as {name}" if name else "Every check passed") if case["status"] == "approved" else ""
     if f.get("kind") == "insisted":
         return "Says their details are correct" if f["check"] not in ("D1", "D2", "C") else "Says the document is correct"
+    if f["check"] == "E5":
+        return {"famous": "Uses a well-known name", "type": "Business type doesn't match"}.get(f["kind"], "Business name doesn't match")
+    if f["check"] == "H10" and f.get("kind") == "rejected":
+        return "Rejected before"
     if f["check"] == "H12":
         return "No tax number" if f.get("kind") == "missing" else "Tax number doesn't fit the country"
     if f["check"] == "H11" and f.get("kind"):
@@ -109,7 +120,7 @@ def tell(case: dict, run: dict | None, other_names: dict[int, str]) -> dict:
     if not f:
         return _all_good(case, who, by_check)
 
-    make = {"E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E2": _official, "E4": _cheque} | ({"H12": _tax_number} if f.get("kind") == "wrong" else {}) | (
+    make = {"E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E5": _declared, "E2": _official, "E4": _cheque} | ({"H12": _tax_number} if f.get("kind") == "wrong" else {}) | (
         {"H11": _abroad} if f.get("kind") == "foreign" and by_check.get("H12", {}).get("status") in ("pass", "info") else {})
     told = make[f["check"]](f, who, form, by_check, other_names) if f["check"] in make and f.get("kind") != "insisted" else _plain(f, who, run, case)
     if case["status"] == "approved":
@@ -142,8 +153,12 @@ def _all_good(case, who, by_check):
         rows.append(("Bank account holder", nice(holder), True))
     done = case["status"] == "approved"
     by = f"Approved by {case['decided_by']}. " if done and case["decided_by"] not in (None, "agent") else ""
+    other = value(by_check.get("E5"), "registry", "registered name") if by_check.get("E5", {}).get("kind") == "brand" else ""
+    notes = [by.strip(), f"Applied as {who}." if other else "",
+             by_check["E1"]["text"] if by_check.get("E1", {}).get("status") == "cleared" else ""]
+    who = other or who
     return {"headline": f"{who} is clear to proceed" if done else f"{who} passed every check",
-            "note": by + (by_check["E1"]["text"] if by_check.get("E1", {}).get("status") == "cleared" else ""),
+            "note": " ".join(n for n in notes if n),
             "feature": _names(rows) if rows else None}
 
 
@@ -201,12 +216,29 @@ def _abroad(f, who, form, by_check, _others):
             "feature": _facts([("Country they gave", form.get("country", ""), True), ("Tax number they gave", form.get("tax_id", ""), True)])}
 
 
+def _declared(f, who, form, by_check, _others):
+    """They go by a name that isn't theirs, or chose a type the registry contradicts."""
+    registered = value(f, "registry", "registered name")
+    if f["kind"] == "type":
+        return {"headline": f"{own(who)} business type doesn't fit its registration", "note": "",
+                "feature": _facts([("Registered as", registered, True), ("Type they chose", form.get("business_type", "").replace("_", " "), False)])}
+    famous = f["kind"] == "famous"
+    return {"headline": f"The papers belong to {registered}, not {who}",
+            "note": f"{who} is a well-known company. This may be someone using its name." if famous else "",
+            "feature": _facts([("Registered as", registered, True), ("Applied as", who, False)])}
+
+
 def _duplicate(f, who, form, by_check, others):
-    other = next(iter(others.values()), "another vendor")
+    link = value(f, "case", "id") or next(iter(others), None)
+    other = others.get(link, "another vendor")
+    if f.get("kind") == "rejected":
+        return {"headline": f"{who} was rejected before", "note": f"{value(f, 'case', 'decided by')} rejected them, so Arka won't approve them by itself.",
+                "link": link, "feature": _facts([("Reason given then", value(f, "case", "reason"), False)])}
     same_id = "already uses" in f["text"]
     return {"headline": f"Someone already applied with {own(who)} GSTIN" if same_id
             else f"{who} uses the same bank account as {other}",
-            "note": "It could be a repeat application, or someone imitating the vendor." if same_id
+            "link": link, "note": "It could be a repeat application, or someone imitating the vendor." if same_id
+            else "The other application's PAN isn't confirmed yet, so it could be the same business." if f.get("kind") == "unconfirmed"
             else "The two have different PANs, so they're registered as different businesses.",
             "feature": _facts([("Already with us", other, True), ("Now applying", who, False)])}
 
@@ -264,6 +296,7 @@ ASK = {
     "E2": "Please download your GST certificate again from the GST portal and send it to us, with a clear copy of your PAN card.",
     "E3": "Please send something that shows you supply {supplies}, such as your updated registration.",
     "E4": "Please send a new cancelled cheque or a bank letter for this account.",
+    "E5": "Please tell us the registered name of your business, and how it is connected to {name}.",
     "H8": "The GST registry shows your GSTIN as {state}. Please send us proof once it is active again.",
     "H9": "Please send a bank letter that shows the name on this account.",
     "H10": "Please send a bank letter that confirms this account is in your business's name.",
@@ -283,8 +316,11 @@ def suggested_ask(case: dict, run: dict | None) -> str:
         return ""
     if f.get("ask"):
         return f["ask"]
+    if f["check"] == "H10" and f.get("kind") == "rejected":
+        return "Please tell us what has changed since your last application."
     check = "H10.id" if f["check"] == "H10" and "already uses" in f["text"] else f["check"]
-    return ASK.get(check, "").format(supplies=lower_first(case["form"].get("supplies") or "this"), state=f.get("kind") or "not active")
+    return ASK.get(check, "").format(supplies=lower_first(case["form"].get("supplies") or "this"), state=f.get("kind") or "not active",
+                                      name=case["form"].get("business_name") or "the name you gave")
 
 
 def shared_details(related: list[dict]) -> dict | None:
@@ -300,6 +336,10 @@ def shared_details(related: list[dict]) -> dict | None:
             where = f" in {r['state']}" if r["state"] else ""
             return {"label": "Same company", "state": "match", "link": r["id"],
                     "detail": f"Also registered{where}, with the same PAN{' and bank account' if r['same_account'] else ''}"}
+    earlier = [r for r in related if r["status"] in ("rejected", "closed")]
+    if earlier:
+        return {"label": "Applied before", "state": "match", "link": earlier[-1]["id"],
+                "detail": f"Their earlier application was {earlier[-1]['status']}"}
     return None
 
 

@@ -68,8 +68,8 @@ def send(client, files=None, slots=None, form=None):
 
 # Every route, and the only roles that may use it. A new route must be added here.
 ROUTES = [
-    ("GET", "/api/vendor/form", {"vendor"}), ("GET", "/api/vendor/case", {"vendor"}),
-    ("POST", "/api/vendor/case", {"vendor"}), ("GET", "/api/vendor/files/{upload_id}", {"vendor"}),
+    ("GET", "/api/vendor/samples/{sample}/{name}", {"vendor"}), ("GET", "/api/vendor/form", {"vendor"}), ("GET", "/api/vendor/case", {"vendor"}),
+    ("POST", "/api/vendor/case", {"vendor"}), ("POST", "/api/vendor/read", {"vendor"}), ("GET", "/api/vendor/files/{upload_id}", {"vendor"}),
     ("POST", "/api/vendor/case/{case_id}/reply", {"vendor"}),
     ("GET", "/api/account", {"vendor", "approver", "admin"}), ("POST", "/api/account/keep", {"vendor", "approver", "admin"}),
     ("POST", "/api/samples/reset", {"approver"}), ("DELETE", "/api/vendor/account", {"vendor"}),
@@ -92,7 +92,7 @@ def test_every_route_is_in_the_table(app):
 
 @pytest.mark.parametrize("method, path, allowed", ROUTES, ids=[f"{m} {p}" for m, p, _ in ROUTES])
 def test_roles(app, sign_in, method, path, allowed):
-    url = path.format(case_id=999, upload_id=999, uid="nobody")
+    url = path.format(case_id=999, upload_id=999, uid="nobody", sample="x", name="y")
     assert TestClient(app).request(method, url).status_code == 401
     for uid in ("vendor", "approver", "admin"):
         code = sign_in(uid).request(method, url).status_code

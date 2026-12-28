@@ -31,12 +31,12 @@ async function signIn() {
   const form = $("form"); if (!demo.on) form.uid.focus();
   $$("[data-try],[data-back]").forEach(b => b.onclick = async () => {
     const user = await press(b, "Opening", "", () => api("demo", { role: b.dataset.try || "vendor", back: b.dataset.back || "" }));
-    if (user) { me = user; arrive(); }
+    if (user) { me = user; guest.cameByTry(true); arrive(); }
   });
   form.onsubmit = async e => {
     e.preventDefault();
     const user = await press($(".button", form), "Signing in", "", () => api("sign-in", { uid: form.uid.value, password: form.password.value }));
-    if (user) { me = user; user.must_change ? go("/password") : arrive(); }
+    if (user) { me = user; guest.cameByTry(false); user.must_change ? go("/password") : arrive(); }
   };
 }
 

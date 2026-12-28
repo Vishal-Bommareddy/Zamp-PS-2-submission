@@ -27,6 +27,10 @@ class Settings:
     max_file_mb: int = 5
     max_files: int = 16  # five standard places plus ten of the client's own
 
+    # Files read while the form is being filled in. Past these the vendor types, so Send still has AI calls left.
+    reads_each: int = 15  # per vendor, or per visitor, in 24 hours
+    reads_a_day: int = 300  # the whole site
+
     session_hours: int = 12
     demo: bool = os.getenv("DEMO", "false").strip().lower() == "true"  # "Try it" buttons on the sign-in page
     demo_visitors_a_day: int = 60

@@ -507,7 +507,7 @@ def test_a_name_with_line_breaks_cannot_add_email_headers(bench):
     sample = deepcopy(VENDORS["V1"])
     sample["form"]["business_name"] = "Desk\r\nBcc: other@example.com"
     _, case_id, _ = bench.submit(sample)
-    assert bench.view(case_id)["emails"][0]["subject"] == "Desk Bcc: other@example.com is clear to proceed"
+    assert bench.view(case_id)["emails"][0]["subject"] == "Nilgiri Office Supplies Private Limited (applied as Desk Bcc: other@example.com) is clear to proceed"
 
 
 def test_two_workers_on_one_case_speak_once(bench):
@@ -741,7 +741,7 @@ def test_a_vendors_own_earlier_application_is_not_a_stranger(bench):
 
 
 def known(bench, case_id):
-    return next(a for a in bench.view(case_id)["answers"] if a["label"] in ("New to us", "Same company", "Shares details"))
+    return next(a for a in bench.view(case_id)["answers"] if a["label"] in ("New to us", "Same company", "Shares details", "Applied before"))
 
 
 def test_one_company_in_two_states_says_so_on_both_pages(bench):
@@ -772,7 +772,7 @@ def test_a_vendors_own_earlier_try_is_not_another_vendor(bench):
     user, first, _ = bench.submit(VENDORS["V7"])
     bench.lookups.data["gst"]["07AAECT0000Q1ZG"]["status"] = "active"
     _, second, _ = bench.submit(VENDORS["V7"], user)
-    assert known(bench, second)["label"] == "New to us"
+    assert known(bench, second)["label"] == "Applied before"
 
 
 def test_every_kind_of_review_suggests_what_to_ask(bench):
@@ -996,3 +996,99 @@ def test_orders_in_a_file_sent_during_review_are_shown_to_the_approver(bench):
     messages = bench.view(case_id)["messages"]
     assert [m["text"] for m in messages if m["pressure"]] == ["Sent supporting.pdf"]
     assert "can't change the result" in messages[-1]["text"]
+
+
+# ---------- the name they go by, and vendors a person rejected ----------
+
+def applied(bench, name="V1", user=None, **form):
+    sample = deepcopy(VENDORS[name])
+    sample["form"] |= form
+    return bench.submit(sample, user)
+
+
+def the(bench, case_id, check):
+    return next(f for f in bench.view(case_id)["runs"][-1]["findings"] if f["check"] == check)
+
+
+NILGIRI = "Nilgiri Office Supplies Private Limited"
+
+
+def test_a_brand_name_is_approved_and_flagged_everywhere(bench):
+    _, case_id, status = applied(bench, business_name="DeskKart")
+    view = bench.view(case_id)
+    assert status == "approved" and view["story"]["headline"] == f"{NILGIRI} is clear to proceed"
+    assert view["story"]["note"] == "Applied as DeskKart."
+    assert bench.cases.dashboard()["approved"][0]["short"] == f"Registered as {NILGIRI}"
+    assert bench.cases.history()["vendors"][0]["steps"][0]["did"] == f"Approved. Registered as {NILGIRI}"
+    assert view["emails"][-1]["subject"] == f"{NILGIRI} (applied as DeskKart) is clear to proceed"
+
+
+def test_a_name_from_the_registry_adds_nothing(bench):
+    for name in (NILGIRI, "nilgiri office supplies pvt ltd"):
+        folder = bench.folder / name.replace(" ", "")
+        folder.mkdir()
+        one = Bench(folder)
+        _, case_id, status = applied(one, business_name=name)
+        assert status == "approved" and the(one, case_id, "E5")["status"] == "pass"
+        assert one.view(case_id)["emails"][-1]["subject"] == f"{name} is clear to proceed"
+
+
+def test_another_companys_legal_name_is_sent_back(bench):
+    user, case_id, status = applied(bench, business_name="Reliance Industries Limited")
+    asks = bench.cases.vendor_view(user)["to_do"]
+    assert status == "waiting" and len(asks) == 1 and "name your business goes by" in asks[0] and "Nilgiri" not in asks[0]
+    assert bench.reply(user, case_id, changes={"business_name": "Nilgiri Office Supplies"}) == "approved"
+
+
+def test_a_famous_name_goes_to_a_person(bench):
+    _, case_id, status = applied(bench, business_name="Reliance Industries")
+    assert status == "review" and the(bench, case_id, "E5")["kind"] == "famous"
+    assert bench.view(case_id)["story"]["headline"] == f"The papers belong to {NILGIRI}, not Reliance Industries"
+
+
+def test_the_business_type_must_fit_the_registry(bench):
+    user, case_id, status = applied(bench, business_type="public_company")
+    assert status == "waiting" and "business type" in bench.cases.vendor_view(user)["to_do"][0]
+    assert bench.reply(user, case_id, changes={"business_type": "private_company"}) == "approved"
+
+
+def test_a_vendor_a_person_rejected_always_goes_back_to_a_person(bench):
+    boss = {"uid": "priya"}
+    user, first, _ = applied(bench, "V4")
+    bench.cases.decide_as_approver(boss, first, "reject", "Offered money", "No.")
+    for who in (user, None):  # the same login, then a new one
+        _, case_id, status = applied(bench, "V4", who, supplies="Catering for events")
+        view = bench.view(case_id)
+        assert status == "review" and the(bench, case_id, "H10")["kind"] == "rejected"
+        assert view["story"]["headline"] == "Crestline Ventures was rejected before" and view["story"]["link"] == first
+        assert "Offered money" in view["story"]["feature"]["rows"][0]["value"]
+        assert "Offered money" not in str(bench.view(case_id)["messages"])
+        bench.cases.decide_as_approver(boss, case_id, "close", "done")
+
+
+def test_a_rejection_by_arka_does_not_follow_the_vendor(bench):
+    user, first, status = applied(bench, "V7")
+    assert status == "rejected"
+    bench.lookups.data = deepcopy(bench.lookups.data)
+    bench.lookups.data["gst"][VENDORS["V7"]["form"]["gstin"]]["status"] = "active"
+    _, second, status = applied(bench, "V7", user)
+    assert status == "approved"
+
+
+def test_once_a_person_approves_them_an_old_rejection_is_settled(bench):
+    boss = {"uid": "priya"}
+    user, first, _ = applied(bench)
+    bench.cases.decide_as_approver(boss, first, "reopen", "r")
+    bench.cases.decide_as_approver(boss, first, "reject", "r", "No.")
+    _, second, _ = applied(bench, user=user)
+    bench.cases.decide_as_approver(boss, second, "approve", "Explained", confirm_failed_checks=True)
+    _, _, status = bench.submit(VENDORS["V11"])  # its other branch
+    assert status == "approved"
+
+
+def test_an_unread_pan_is_not_called_a_different_pan(bench):
+    bench.submit(VENDORS["V1"])
+    sample = deepcopy(VENDORS["V11"])
+    sample["files"]["pan_card"][0]["fields"]["pan"] = None
+    user, case_id, status = bench.submit(sample)
+    assert status == "waiting" and the(bench, case_id, "H10")["status"] == "not_run"
