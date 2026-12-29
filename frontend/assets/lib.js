@@ -114,10 +114,10 @@ document.addEventListener("click", event => {
 });
 
 // ---------- forms ----------
-export const field = (name, label, { value = "", type = "text", hint = "", rows, extra = "" } = {}) => html`
+export const field = (name, label, { value = "", type = "text", hint = "", rows, extra = "", note = "" } = {}) => html`
   <label class="field" data-field="${name}"><span>${label}</span>${rows
     ? html`<textarea name="${name}" rows="${rows}" placeholder="${hint}">${value}</textarea>`
-    : html`<input name="${name}" type="${type}" value="${value}" placeholder="${hint}" autocomplete="${extra || "off"}">`}</label>`;
+    : html`<input name="${name}" type="${type}" value="${value}" placeholder="${hint}" autocomplete="${extra || "off"}">`}${note ? html`<small class="from">${note}</small>` : ""}</label>`;
 
 export const select = (name, label, options, value = "") => html`
   <label class="field" data-field="${name}"><span>${label}</span><select name="${name}">

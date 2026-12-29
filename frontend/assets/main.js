@@ -14,7 +14,7 @@ export async function signOut() {
 }
 export async function endSession() {
   await api("sign-out", {}).catch(() => {});
-  me = null; go("/sign-in");
+  vendor.forgetDraft(); me = null; go("/sign-in");
 }
 
 const alone = content => { app.innerHTML = html`<main class="door"><p class="brand">${logo}</p>${content}</main>`; };
@@ -26,7 +26,7 @@ async function signIn() {
   const here = stillHere(), demo = await api("demo").catch(() => ({ on: false }));
   if (!here()) return;
   // Someone who was sent the link has no account, so the way in comes first.
-  welcome(html`${demo.on ? html`<h1>Try the demo</h1><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div>${demo.back?.length ? html`<p class="back">${demo.back.map(uid => html`<button type="button" class="link" data-back="${uid}">Go back to ${uid}</button>`)}</p>` : ""}<h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
+  welcome(html`${demo.on ? html`<h1>Try the demo</h1><p class="does">Arka checks a new vendor's documents, GSTIN and bank account, and asks them to fix what's wrong.</p><div class="try"><button type="button" class="button" data-try="approver">Try as approver</button><button type="button" class="button second" data-try="vendor">Try as vendor</button></div>${demo.back?.length ? html`<p class="back">${demo.back.map(uid => html`<button type="button" class="link" data-back="${uid}">Go back to ${uid}</button>`)}</p>` : ""}<h2>Or sign in</h2>` : html`<h1>Sign in</h1>`}<form class="panel" novalidate>${field("uid", "User ID", { extra: "username" })}${field("password", "Password", { type: "password", extra: "current-password" })}
     <button class="button ${demo.on ? "second" : ""} fit">Sign in</button></form>`);
   const form = $("form"); if (!demo.on) form.uid.focus();
   $$("[data-try],[data-back]").forEach(b => b.onclick = async () => {

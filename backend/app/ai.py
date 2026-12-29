@@ -19,9 +19,10 @@ class Doc:
 
 @dataclass
 class Activity:
-    verdict: str  # compatible, conflict or unclear
+    verdict: str  # compatible, conflict, unclear, or unchecked if the AI skipped something
     cited: str = ""  # must be copied exactly from the registry answer
     reason: str = ""
+    item: str = ""  # which of the things they supply is the problem, in their own words
 
 
 @dataclass
@@ -37,6 +38,8 @@ class Reply:
     answer: str = ""  # our answer, when the vendor asked a question
     insists: bool = False  # they say what they already sent is correct
     response: str = ""  # one or two sentences about what they said, when it wasn't a question
+    other_account: bool = False  # they want to be paid into a different account from the one on the form
+    asks: bool = False  # there is a question in it, even beside something else
 
 
 class NoAI:

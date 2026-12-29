@@ -20,9 +20,9 @@ def seen(bench):
 
 @pytest.mark.parametrize("key, did", [
     ("V1", "Approved"), ("V2", "Approved"), ("V3", "Asked for an account in the business's name"),
-    ("V4", "Passed to a person. Business doesn't match"), ("V5", "Asked for the right PAN"),
+    ("V4", "Sent to a person. Business doesn't match"), ("V5", "Asked for the right PAN"),
     ("V6", "Asked for the GST certificate"), ("V7", "Rejected. GSTIN is cancelled"),
-    ("V9", "Passed to a person. GSTIN is suspended"), ("V10", "Passed to a person. Director's or partner's own account")])
+    ("V9", "Sent to a person. GSTIN is suspended"), ("V10", "Sent to a person. Director's or partner's own account")])
 def test_one_run_says_what_arka_did(bench, key, did):
     bench.submit(VENDORS[key])
     assert seen(bench) == [("New application", did)]
@@ -43,14 +43,14 @@ def test_a_vendor_who_insists_is_shown_plainly(bench):
     user, case_id, _ = bench.submit(VENDORS["V6"])
     bench.cases.reply(user, case_id, "", None, bench.files({"supporting": [doc("unknown")]}), ["D1.gst_certificate"])
     bench.cases.process(case_id)
-    assert seen(bench)[0] == ("Vendor added 1 file, said what they sent is correct", "Passed to a person. Says the document is correct")
+    assert seen(bench)[0] == ("Vendor added 1 file, said what they sent is correct", "Sent to a person. Says the document is correct")
 
 
 def test_running_out_of_tries_says_why(bench):
     user, case_id, _ = bench.submit(VENDORS["V3"])
     for _ in range(2):
         bench.reply(user, case_id, "That's my brother's account")
-    assert seen(bench)[0] == ("Vendor sent a message", "Passed to a person. Account in another name")
+    assert seen(bench)[0] == ("Vendor sent a message", "Sent to a person. Account in another name")
 
 
 def test_a_lookup_that_was_tried_again_is_one_run(tmp_path):
@@ -64,12 +64,13 @@ def test_a_person_who_goes_against_arka_is_marked(bench):
     _, held, _ = bench.submit(VENDORS["V9"])
     bench.cases.decide_as_approver(APPROVER, held, "approve", "I know them", confirm_failed_checks=True)
     first = bench.cases.history()["vendors"][0]["steps"][0]
-    assert first["overruled"] and (first["who"], first["did"]) == ("boss", "Approved: I know them")
+    assert not first["overruled"]  # Arka passed this one on, so there was nothing to go against
+    assert (first["who"], first["did"]) == ("boss", "Approved: I know them")
     _, fine, _ = bench.submit(VENDORS["V1"])
     bench.cases.decide_as_approver(APPROVER, fine, "reopen", "Checking again")
-    assert bench.cases.history()["summary"]["overruled"] == 2
-    bench.cases.decide_as_approver(APPROVER, fine, "approve", "All good")  # nothing had failed
-    assert bench.cases.history()["summary"]["overruled"] == 2
+    assert bench.cases.history()["summary"]["overruled"] == 1
+    bench.cases.decide_as_approver(APPROVER, fine, "approve", "All good")
+    assert bench.cases.history()["summary"]["overruled"] == 1
 
 
 def test_the_summary_counts_what_arka_finished_alone(bench):

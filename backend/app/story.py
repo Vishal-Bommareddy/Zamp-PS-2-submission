@@ -4,12 +4,12 @@ from .names import tidy
 from .tax_ids import known, the
 
 # Which problem leads the page when there are several.
-ORDER = ["D3", "E1", "H10", "E5", "H8", "E3", "E2", "E4", "H9", "H12", "H11", "B4", "B1", "B2", "B3", "C",
+ORDER = ["D3", "D4", "E1", "H10", "E5", "H8", "E3", "E2", "E4", "H9", "H12", "H13", "H11", "B4", "B1", "B2", "B3", "C",
          "H1", "D1", "D2", "H2", "H3", "H4", "H5", "H6", "H7", "AI"]
 
 # The queue shows one short line per vendor.
 SHORT = {
-    "D3": "Text telling us to approve", "H10": "Shares details with another vendor", "E2": "Certificate doesn't match",
+    "D3": "Text telling us to approve", "D4": "Wants a different bank account", "H13": "Bank details missing or wrong", "H10": "Shares details with another vendor", "E2": "Certificate doesn't match",
     "E4": "Cheque shows another name", "H9": "Bank account problem", "H11": "Needs a person to decide",
     "B4": "Not enough proof of business", "B1": "Company registration problem", "B2": "Udyam problem",
     "B3": "Licence names another business", "C": "Your own requirement not met", "H1": "Something is missing",
@@ -23,7 +23,7 @@ QUESTIONS = [
     ("business", "Real, active business", ("H3", "H4", "H5", "H8", "H12", "B1", "B2", "B3", "B4", "H11")),
     ("owner", "Registered to", ("E2", "E5")),
     ("documents", "Documents match the form", ("H1", "D1", "D2", "H2", "H6", "H7")),
-    ("bank", "Bank account is theirs", ("H9", "E1", "E4")),
+    ("bank", "Bank account is theirs", ("H9", "E1", "E4", "H13", "D4")),
     ("activity", "Sells what we're buying", ("E3",)),
     ("known", "New to us", ("H10",)),
     ("orders", "No hidden instructions", ("D3",)),
@@ -84,6 +84,8 @@ def short_reason(case: dict, run: dict | None, silent: bool = False) -> str:
     if case["status"] in ("checking", "retrying"):
         return "Being checked now"
     f = lead_problem(case, run)
+    if f and case["status"] == "approved" and case.get("decided_by") not in (None, "agent"):  # a person accepted it
+        return "Accepted: " + lower_first(short_reason(case | {"decided_by": None}, run))
     if not f:
         name = goes_by(run)
         return (f"Registered as {name}" if name else "Every check passed") if case["status"] == "approved" else ""
@@ -120,12 +122,10 @@ def tell(case: dict, run: dict | None, other_names: dict[int, str]) -> dict:
     if not f:
         return _all_good(case, who, by_check)
 
-    make = {"E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E5": _declared, "E2": _official, "E4": _cheque} | ({"H12": _tax_number} if f.get("kind") == "wrong" else {}) | (
+    make = {"D4": _other_account, "E1": _holder, "E3": _activity, "H8": _registry, "H10": _duplicate, "E5": _declared, "E2": _official, "E4": _cheque} | ({"H12": _tax_number} if f.get("kind") == "wrong" else {}) | (
         {"H11": _abroad} if f.get("kind") == "foreign" and by_check.get("H12", {}).get("status") in ("pass", "info") else {})
     told = make[f["check"]](f, who, form, by_check, other_names) if f["check"] in make and f.get("kind") != "insisted" else _plain(f, who, run, case)
-    if case["status"] == "approved":
-        told["note"] = f"Approved by {case['decided_by']}. " + told["note"]
-    elif case["status"] == "rejected" and case["decided_by"] == "agent":
+    if case["status"] == "rejected" and case["decided_by"] == "agent":
         told["note"] = "Rejected by Arka. You can reopen the case if this looks wrong."
     return told
 
@@ -152,14 +152,21 @@ def _all_good(case, who, by_check):
     if holder:
         rows.append(("Bank account holder", nice(holder), True))
     done = case["status"] == "approved"
-    by = f"Approved by {case['decided_by']}. " if done and case["decided_by"] not in (None, "agent") else ""
     other = value(by_check.get("E5"), "registry", "registered name") if by_check.get("E5", {}).get("kind") == "brand" else ""
-    notes = [by.strip(), f"Applied as {who}." if other else "",
+    notes = [f"Applied as {who}." if other else "",
              by_check["E1"]["text"] if by_check.get("E1", {}).get("status") == "cleared" else ""]
     who = other or who
     return {"headline": f"{who} is clear to proceed" if done else f"{who} passed every check",
             "note": " ".join(n for n in notes if n),
             "feature": _names(rows) if rows else None}
+
+
+def _other_account(f, who, form, by_check, _others):
+    theirs = value(f, "message", "account number")
+    return {"headline": f"{who} asked to be paid into a different account",
+            "note": "The account on file hasn't changed. Confirm this with them another way, such as a call to a number you already have.",
+            "feature": _facts([("Account on file", value(f, "form", "account number"), None),
+                               ("Account in their message", theirs, False)][:2 if theirs else 1])}
 
 
 def _holder(f, who, form, by_check, _others):
@@ -184,7 +191,10 @@ def _holder(f, who, form, by_check, _others):
 
 
 def _activity(f, who, form, by_check, _others):
-    offer = form.get("supplies", "")
+    offer = value(f, "form", "item") or form.get("supplies", "")
+    if f.get("kind") == "unchecked":
+        return {"headline": f"We couldn't compare everything {who} supplies", "note": "Please check the rest yourself.",
+                "feature": _facts([("Registered for", ", ".join(value(f, "registry", "activities") or []), None), ("Not compared", offer, False)])}
     registered = ", ".join(value(f, "registry", "activities") or [])
     clash = f.get("kind") != "unclear"
     return {"headline": f"{who} offers {lower_first(offer)}, but isn't registered for it" if clash
@@ -197,14 +207,14 @@ def _registry(f, who, form, by_check, _others):
     state = f.get("kind")
     return {"headline": f"{own(who)} GSTIN is {state}" if state else f"The GST registry doesn't know {own(who)} GSTIN",
             "note": "" if state else f["text"],
-            "feature": _facts([("GSTIN they gave", form.get("gstin", ""), True),
+            "feature": _facts([("GSTIN they gave", form.get("gstin", ""), None),
                                ("GST registry says", (state or "not found").capitalize(), False)])}
 
 
 def _tax_number(f, who, form, by_check, _others):
     place = the(known(form.get("country")) or form.get("country", ""))
     return {"headline": f"{own(who)} tax number doesn't fit {place}", "note": f["text"] + ".",
-            "feature": _facts([("Country they gave", form.get("country", ""), True), ("Tax number they gave", form.get("tax_id", ""), False)])}
+            "feature": _facts([("Country they gave", form.get("country", ""), None), ("Tax number they gave", form.get("tax_id", ""), False)])}
 
 
 def _abroad(f, who, form, by_check, _others):
@@ -213,7 +223,8 @@ def _abroad(f, who, form, by_check, _others):
     shape = "has the right format, but" if by_check["H12"]["status"] == "pass" else "can't be checked for its format, and"
     return {"headline": f"{who} is based in {place}", "partial": True,
             "note": f"The tax number {shape} we can't look up businesses or bank accounts there. Please check this vendor yourself.",
-            "feature": _facts([("Country they gave", form.get("country", ""), True), ("Tax number they gave", form.get("tax_id", ""), True)])}
+            "feature": _facts([(label, form[key], None) for label, key in (
+                ("Tax number they gave", "tax_id"), ("Bank account they gave", "account_abroad"), ("SWIFT code", "swift")) if form.get(key)])}
 
 
 def _declared(f, who, form, by_check, _others):
@@ -292,6 +303,7 @@ def _plain(f, who, run, case):
 # A first draft for "Ask", for the approver to change. The vendor reads it, so it never mentions a suspicion.
 ASK = {
     "D3": "Please send your documents again, exactly as they were issued to you.",
+    "D4": "To change your bank account, please send the new account number and IFSC, with a cancelled cheque or bank letter for it.",
     "E1": "Please send a cancelled cheque or bank letter for an account in your business's name.",
     "E2": "Please download your GST certificate again from the GST portal and send it to us, with a clear copy of your PAN card.",
     "E3": "Please send something that shows you supply {supplies}, such as your updated registration.",
@@ -314,13 +326,55 @@ def suggested_ask(case: dict, run: dict | None) -> str:
     f = lead_problem(case, run)
     if not f or f["status"] == ERROR:
         return ""
-    if f.get("ask"):
+    if f["check"] == "D3":  # whatever was still missing before they tried it is still missing
+        open_asks = [p["ask"] for p in problems_in(run) if p["status"] == VENDOR and p.get("ask")]
+        return "\n".join(([] if in_words_only(f) else [ASK["D3"]]) + open_asks)
+    if f.get("ask") and f["status"] != REJECT:  # that one says no, so it can't open a question
         return f["ask"]
     if f["check"] == "H10" and f.get("kind") == "rejected":
         return "Please tell us what has changed since your last application."
     check = "H10.id" if f["check"] == "H10" and "already uses" in f["text"] else f["check"]
-    return ASK.get(check, "").format(supplies=lower_first(case["form"].get("supplies") or "this"), state=f.get("kind") or "not active",
+    return ASK.get(check, "").format(supplies=lower_first(value(f, "form", "item") or case["form"].get("supplies") or "this"), state=f.get("kind") or "not active",
                                       name=case["form"].get("business_name") or "the name you gave")
+
+
+def in_words_only(f: dict) -> bool:
+    """The orders were in a message or the form, so there is nothing wrong with their documents."""
+    return not any(w in f["text"] for w in ("a document", "the file"))
+
+
+def about_papers(lead: dict | None, run: dict | None) -> dict | None:
+    """The problem whose document is worth showing."""
+    if lead and (lead["check"] == "D4" or lead["check"] == "D3" and in_words_only(lead)):
+        return next((p for p in problems_in(run) if p["check"] not in ("D3", "D4")), {"check": "E1", "issue": "E1", "item": ""})
+    return lead
+
+
+# Why we said no, for the approver to change. Like ASK, it never mentions a suspicion.
+REJECT_WHY = {
+    "E1": "We can only pay an account in the name of your business.",
+    "E3": "What you offer isn't covered by your business registration.",
+    "E4": "We couldn't confirm your bank account.", "H9": "We couldn't confirm your bank account.",
+    "E2": "The names on your documents and your registration don't match.",
+    "E5": "Your business name doesn't match your registration.",
+    "H8": "The GST registry shows your GSTIN as {state}.",
+    "B1": "We couldn't confirm your company registration.", "B2": "We couldn't confirm your Udyam registration.",
+    "B3": "We couldn't confirm that your business is registered.", "B4": "We couldn't confirm that your business is registered.",
+    "D1": "We didn't get all the documents we asked for.", "D2": "We couldn't read all your documents.",
+    "H1": "Your application isn't complete.",
+}
+
+
+def suggested_reject(case: dict, run: dict | None) -> str:
+    f = lead_problem(case, run) or {}
+    if f.get("check") in ("D3", "D4"):
+        f = next((p for p in problems_in(run) if p["check"] in REJECT_WHY), {})
+    why = REJECT_WHY.get(f.get("check"), "")
+    if f.get("check") == "E1" and case["form"].get("business_type") == "proprietorship":
+        why = "We can only pay an account in your name or your business's name."
+    if not why:
+        return "We can't approve your application. For more, please ask the person who invited you."
+    return f"We can't approve your application. {why.format(state=f.get('kind') or 'not active')} You can apply again once this is sorted out."
 
 
 def shared_details(related: list[dict]) -> dict | None:
@@ -351,6 +405,10 @@ def answers(run: dict | None, lead: dict | None, names_shown: bool = False, list
         found = [f for f in (run or {}).get("findings", []) if f["check"] in checks and f["status"] != "not_applicable"]
         if not lead and names_shown and key in ("owner", "bank"):
             continue  # the two names at the top already say this
+        if lead and lead["check"] in checks and lead["check"] != "D3" and not listed:
+            # The page leads with one problem. Another behind the same question must not disappear.
+            out += [{"label": SHORT[f["check"]], "state": "clash", "detail": f["text"]} for f in found
+                    if f["check"] != lead["check"] and f["status"] in (REJECT, REVIEW) and f["check"] in SHORT]
         if not found or (lead and lead["check"] in checks):
             continue
         bad = [f for f in found if f["status"] in (REJECT, REVIEW, VENDOR, ERROR)]
@@ -359,6 +417,10 @@ def answers(run: dict | None, lead: dict | None, names_shown: bool = False, list
         waiting = [f for f in found if f["status"] == "not_run"]
         if key == "known" and not waiting and (shared := shared_details(related)):
             out.append(shared)
+            continue
+        unsure = next((f for f in found if f["check"] == "H13" and f["status"] == "info"), None)
+        if unsure and not bad:  # it looks right, which isn't the same as confirmed
+            out.append({"label": "Bank account", "state": "waiting", "detail": unsure["text"]})
             continue
         state = "clash" if bad else "waiting" if waiting else "match"
         out.append({"label": label, "state": state, "detail": bad[0]["text"] if bad else

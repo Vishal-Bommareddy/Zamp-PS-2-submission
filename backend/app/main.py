@@ -55,6 +55,10 @@ class TryDemo(BaseModel):
     back: str = ""
 
 
+class Sample(BaseModel):
+    story: str
+
+
 class NewPassword(BaseModel):
     current: str
     new: str
@@ -204,6 +208,28 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
         start(response, token)
         remember(response, ticket)
         return user
+
+    @app.get("/api/samples")
+    def offered(user: dict = Depends(approver)):
+        accounts.only_visitor(user)
+        return [{k: s[k] for k in ("id", "title", "about", "used")} for s in samples.offer(cases.gstins_in_use(user["space"]))]
+
+    @app.post("/api/samples/check")
+    def check_sample(body: Sample, background: BackgroundTasks, user: dict = Depends(approver)):
+        """Sends one of the ready-made applications, as its vendor would, so the approver can watch the check."""
+        accounts.only_visitor(user)
+        pick = next((s for s in samples.offer(cases.gstins_in_use(user["space"])) if s["id"] == body.story), None)
+        if not pick:
+            raise NotFound
+        vendor, saved = accounts.sample_vendor(user), []
+        for slot, name in pick["files"].items():
+            content = samples.file(pick["vendor"], name).read_bytes()
+            saved.append({"slot": slot, "filename": name,
+                          "path": store_file(settings.uploads, content, check_file(name, content, settings.max_file_mb))})
+        case_id = keep_or_delete(saved, lambda: cases.submit(vendor, pick["form"], saved))
+        accounts.name_guest(vendor, pick["form"]["business_name"], case_id)
+        background.add_task(work_on, case_id)
+        return {"id": case_id}
 
     @app.post("/api/sign-out")
     def sign_out(response: Response, session: str | None = Cookie(None)):
@@ -365,7 +391,7 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
 
     @app.get("/api/cases/{case_id}")
     def case(case_id: int, user: dict = Depends(may_see)):
-        return cases.full_view(case_id, can_act=user["role"] == "approver")
+        return cases.full_view(case_id, can_act=user["role"] == "approver") | {"other_side": accounts.other_side(user, case_id)}
 
     @app.get("/api/cases/{case_id}/events")
     def events(case_id: int, after: int = 0, user: dict = Depends(may_see)):

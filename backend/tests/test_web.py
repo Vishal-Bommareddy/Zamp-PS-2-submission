@@ -72,7 +72,7 @@ ROUTES = [
     ("POST", "/api/vendor/case", {"vendor"}), ("POST", "/api/vendor/read", {"vendor"}), ("GET", "/api/vendor/files/{upload_id}", {"vendor"}),
     ("POST", "/api/vendor/case/{case_id}/reply", {"vendor"}),
     ("GET", "/api/account", {"vendor", "approver", "admin"}), ("POST", "/api/account/keep", {"vendor", "approver", "admin"}),
-    ("POST", "/api/samples/reset", {"approver"}), ("DELETE", "/api/vendor/account", {"vendor"}),
+    ("GET", "/api/samples", {"approver"}), ("POST", "/api/samples/check", {"approver"}), ("POST", "/api/samples/reset", {"approver"}), ("DELETE", "/api/vendor/account", {"vendor"}),
     ("GET", "/api/cases", {"approver", "admin"}), ("GET", "/api/compare", {"approver", "admin"}), ("GET", "/api/history", {"approver", "admin"}), ("GET", "/api/cases/{case_id}", {"approver", "admin"}),
     ("GET", "/api/cases/{case_id}/events", {"approver", "admin"}),
     ("GET", "/api/cases/{case_id}/files/{upload_id}", {"approver", "admin"}),
@@ -287,6 +287,29 @@ def test_a_demo_vendor_can_delete_what_they_sent(demo):
     assert TestClient(demo).post("/api/sign-in", json={"uid": own["uid"], "password": own["password"]}).status_code == 400
     visit(demo, "approver", client)
     assert client.get(f"/api/cases/{case_id}").status_code == 404
+
+
+def test_an_approver_can_send_a_sample_and_switch_to_its_vendor(demo):
+    client, _ = visit(demo, "approver")
+    me, stories = client.get("/api/me").json()["uid"], client.get("/api/samples").json()
+    assert [s["id"] for s in stories] == ["clean", "wrong_document", "brother", "caterer"] and not stories[0]["used"]
+    case_id = client.post("/api/samples/check", json={"story": "brother"}).json()["id"]
+    assert client.get("/api/me").json()["uid"] == me, "still the approver"
+    seen = client.get(f"/api/cases/{case_id}").json()
+    assert len(seen["uploads"]) == 3 and seen["form"]["business_name"] and seen["other_side"]
+    ready_made = next(i for i in listed(client) if i != case_id) if len(listed(client)) > 1 else None
+    assert ready_made is None or client.get(f"/api/cases/{ready_made}").json()["other_side"] == ""
+    assert visit(demo, "vendor", client, back=seen["other_side"])[1].status_code == 200
+    assert client.get("/api/vendor/case").json()["id"] == case_id
+    assert client.post("/api/samples/check", json={"story": "clean"}).status_code == 403
+    visit(demo, "approver", client)
+    assert client.post("/api/samples/check", json={"story": "nope"}).status_code == 404
+
+
+def test_only_visitors_get_samples_to_check(sign_in):
+    client = sign_in("approver")
+    assert client.get("/api/samples").status_code == 400
+    assert client.post("/api/samples/check", json={"story": "clean"}).status_code == 400
 
 
 def test_a_real_vendor_cannot_see_a_password_or_delete_themselves(sign_in):

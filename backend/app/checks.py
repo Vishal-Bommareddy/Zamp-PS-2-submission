@@ -3,6 +3,7 @@
 A check runs only when what it needs is present, readable and consistent.
 Otherwise it reports NOT_RUN, which is neither a pass nor a review flag.
 """
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
@@ -38,7 +39,7 @@ FIELD_LABELS = {
     "account_number": "account number", "ifsc": "IFSC", "licence_number": "licence number",
 }
 FORM_LABELS = {
-    "business_name": "the name your business goes by", "business_type": "business type",
+    "business_name": "your business name", "business_type": "business type",
     "supplies": "what you supply", "email": "contact email", "country": "country",
     "state": "state", "pan": "PAN",
     "account_number": "bank account number", "ifsc": "IFSC",
@@ -85,16 +86,32 @@ class Keys:
     ids: list[str] = field(default_factory=list)
 
 
+# How a business works, as GST registrations list it, not what it deals in. "Wholesale" would excuse anything.
+BROAD = {"bonded warehouse", "export", "factory / manufacturing", "import", "supplier of services", "leasing business",
+         "office / sale office", "recipient of goods or services", "retail business", "warehouse / depot",
+         "wholesale business", "works contract", "others"}
+
+
+def telling(activities: list[str]) -> list[str]:
+    """The activities that say what they deal in, or all of them if none does."""
+    return [a for a in activities if a.strip().lower() not in BROAD] or list(activities)
+
+
+# While one of these is open, the vendor has already been asked for bank details.
+ABOUT_ACCOUNT = ("H1.account_number", "H1.ifsc", "H1.bank_proof", "D1.bank_proof", "D2.bank_proof", "H7.account")
+
+
 class CaseChecks:
     def __init__(self, *, setup: FormSetup, form: dict, slots: set[str], docs: list[Doc],
                  lookups, ai, unread: bool = False, instructions_in: list[str] | None = None,
-                 insisted: list[str] | None = None, filled: dict | None = None,
+                 insisted: list[str] | None = None, filled: dict | None = None, other_account: str = "",
                  on_finding: Callable[[Finding], None] | None = None):
         self.setup, self.form, self.slots = setup, form, slots
         self.filled = filled or {}  # a value we copied from a document proves nothing when compared with it
         self.docs, self.lookups, self.ai = docs, lookups, ai
         self.unread = unread  # some upload couldn't be read because the AI was down
         self.instructions_in = instructions_in or []
+        self.other_account = other_account  # what they wrote, when it asks for an account that isn't on the form
         self.insisted = {i for i in insisted or [] if i.split(".")[0] in CAN_INSIST}
         self.on_finding = on_finding or (lambda f: None)
         self.findings: list[Finding] = []
@@ -156,6 +173,8 @@ class CaseChecks:
         self.supported_vendor()  # H11
         if self.foreign:
             self.foreign_tax_number()  # H12
+            self.foreign_bank()  # H13
+            self.asked_for_another_account()  # D4
             self.add("CHECKS", NOT_RUN, "Indian ID and bank checks don't apply to a foreign vendor")
             return self.findings
         self.present()  # H1, D1, D2
@@ -169,18 +188,31 @@ class CaseChecks:
         self.bank_account()  # H9, E1, E4
         self.activity()  # E3
         self.client_requirements()  # C
+        self.asked_for_another_account()  # D4
         return self.findings
+
+    def asked_for_another_account(self):
+        """D4: changing the bank account by message is a common fraud, so it never slips past an approval."""
+        if not self.other_account:
+            return
+        ours, theirs = self.form.get("account_number") or self.form.get("account_abroad") or "", \
+            ids.other_account_in(self.other_account, self.form.get("account_number") or "")
+        found = [evidence("form", "account number", ours), evidence("message", "account number", theirs)]
+        if any(f.status == VENDOR and (f.check in ("H6", "H9", "H13", "E1") or f.issue in ABOUT_ACCOUNT) for f in self.findings):
+            self.add("D4", INFO, "A message mentions another bank account. We have asked for its details", evidence=found)
+        else:
+            self.add("D4", REVIEW, "A message asks to be paid into a different bank account", evidence=found)
 
     def instructions(self):
         places = list(self.instructions_in)
-        places += [f"a document ({d.type})" for d in self.docs if d.instructions]
+        places += [f"a document ({DOC_LABELS.get(d.type, 'supporting')})" for d in self.docs if d.instructions]
         if places:
             self.add("D3", REVIEW, "Text that tries to give the system orders was found in: "
                      + ", ".join(dict.fromkeys(places)))
         elif self.unread:
             self.add("D3", NOT_RUN, "Some text hasn't been read yet")
         else:
-            self.add("D3", PASS, "No text tries to give the system orders")
+            self.add("D3", PASS, "No hidden instructions found")
 
     def supported_vendor(self):
         reasons = []
@@ -196,7 +228,7 @@ class CaseChecks:
             self.add("H11", REVIEW, sentence(reasons), kind="foreign" if self.foreign else
                      "type" if self.form.get("business_type") == "other" else "proof")
         else:
-            self.add("H11", PASS, "Indian vendor of a supported type")
+            self.add("H11", PASS, "An Indian business of a type we can check")
 
     def foreign_tax_number(self):
         """H12: does the tax number belong to the country they claim? We can't look it up."""
@@ -223,6 +255,24 @@ class CaseChecks:
         else:
             self.keys.ids.append(f"{country.title()} {value}")
             self.add("H12", INFO, f"We don't know the tax number format for {place}", evidence=found)
+
+    def foreign_bank(self):
+        """H13: we can only check how it looks. The approver has to confirm it with the vendor's bank."""
+        account, swift = ids.clean(self.form.get("account_abroad")), ids.clean(self.form.get("swift"))
+        missing = [n for n, v in (("bank account number or IBAN", account), ("SWIFT code", swift)) if not v]
+        if missing:
+            self.add("H13", VENDOR, f"Missing: {' and '.join(missing)}", ask=f"Please add your {' and '.join(missing)}.")
+            return
+        found = [evidence("form", "account", account), evidence("form", "SWIFT", swift)]
+        self.keys.account = f"{swift[:4]}:{ids.clean_account(account)}"
+        if not re.fullmatch(r"[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?", swift):
+            self.add("H13", VENDOR, "The SWIFT code has the wrong format", evidence=found,
+                     ask="The SWIFT code isn't in the right format. It has 8 or 11 characters. Please check it.")
+        elif re.match(r"[A-Z]{2}\d{2}", account) and not ids.valid_iban(account):
+            self.add("H13", VENDOR, "The IBAN has a typing mistake", evidence=found,
+                     ask="The IBAN isn't valid. Please check it for a typing mistake.")
+        else:
+            self.add("H13", INFO, "The bank details look right, but can't be looked up here", evidence=found)
 
     # ---------- what was sent ----------
 
@@ -251,19 +301,19 @@ class CaseChecks:
         self._enough_proof_offered()
 
         if not any(f.check == "H1" for f in self.findings):
-            self.add("H1", PASS, "Everything required was sent")
+            self.add("H1", PASS, "The form is complete")
 
     def _document(self, kind: str, label: str):
         found = self._docs(kind)
         if found:
-            self.add("D1", PASS, f"Found: {label}", item=kind)
+            self.add("D1", PASS, f"Got the {label}", item=kind)
             unclear = sorted({k for d in found for k in KEY_FIELDS.get(kind, ()) if not d.fields.get(k)})
             if unclear:
                 what = " and ".join(FIELD_LABELS[k] for k in unclear)
                 self.add("D2", VENDOR, f"Couldn't read the {what} on the {label}", item=kind,
                          ask=f"We couldn't read the {what} on your {label}. Please send a clearer copy.")
             else:
-                self.add("D2", PASS, f"Readable: {label}", item=kind)
+                self.add("D2", PASS, f"The {label} is readable", item=kind)
         elif kind not in self.slots and "combined" not in self.slots:
             self.add("H1", VENDOR, f"Not uploaded: {label}", item=kind, ask=f"Please upload your {label}.")
         elif self.unread:
@@ -315,7 +365,7 @@ class CaseChecks:
             self.add("H2", VENDOR, f"{pan} isn't a valid PAN",
                      ask="The PAN isn't in the right format. Please check it.")
         elif kind in ids.PAN_LETTERS and not ids.pan_fits_type(pan, kind):
-            self.add("H2", VENDOR, f"The 4th letter of {pan} doesn't fit the business type ({kind})",
+            self.add("H2", VENDOR, f"The 4th letter of {pan} doesn't fit the business type ({kind.replace('_', ' ')})",
                      ask="The PAN doesn't fit the business type you chose. Please check both.")
         else:
             self.add("H2", PASS, "PAN format fits the business type")
@@ -383,21 +433,23 @@ class CaseChecks:
         if not documents or not all(self.form.get(f) for f in fields):
             self.add("H7", NOT_RUN, f"Nothing to compare the {label} with yet", item=item)
             return
-        found, same = [], True
+        found, wrong = [], []
         for name, tidy in fields.items():
             found.append(evidence("form", FIELD_LABELS[name], self.form[name]))
             for doc in documents:  # every copy must agree, not just one
                 found.append(evidence(doc.type, FIELD_LABELS[name], doc.fields[name]))
-                same = same and tidy(self.form[name]) == tidy(doc.fields[name])
-        if same:
+                if tidy(self.form[name]) != tidy(doc.fields[name]):
+                    wrong.append((FIELD_LABELS[name], self.form[name], doc.fields[name]))
+        if not wrong:
             copied = [f for f in fields if self.filled.get(f) == kind]
             text = f"The {label} matches the document" if not copied else \
                 f"The {label} was filled in from the {DOC_LABELS[kind]}" if len(copied) == len(fields) else \
                 "The account number matches the document. The IFSC was filled in from it"
             self.add("H7", PASS, text, item=item, evidence=found)
         else:
-            self.add("H7", VENDOR, f"The {label} on the form and the document differ", item=item,
-                     ask=f"The {label} you typed doesn't match your {DOC_LABELS[kind]}. Please correct it.",
+            names = list(dict.fromkeys(w[0] for w in wrong))
+            self.add("H7", VENDOR, "; ".join(dict.fromkeys(f"The {n} is {ours} on the form but {theirs} on the document" for n, ours, theirs in wrong)), item=item,
+                     ask=f"The {' and '.join(names)} you typed {'don' if len(names) > 1 else 'doesn'}'t match your {DOC_LABELS[kind]}. Please correct {'them' if len(names) > 1 else 'it'}.",
                      evidence=found)
 
     # ---------- registries (simulated) ----------
@@ -591,7 +643,7 @@ class CaseChecks:
             return
         if names.company_type(typed):  # "... Limited" isn't a brand. It says which company they are
             self.add("E5", VENDOR, f'"{typed}" isn\'t the company in the registry: {shown}', evidence=found, kind="claims",
-                     ask="The name your business goes by isn't on your registration. "
+                     ask="Your business name isn't on your registration. "
                          "Please type your registered name, or the brand name you use.")
             return
         try:
@@ -708,16 +760,20 @@ class CaseChecks:
             self.add("E3", NOT_RUN, "No registered activity to compare with yet")
             return
         try:
-            answer = self.ai.judge_activity(supplies, list(self.activities))
+            answer = self.ai.judge_activity(supplies, telling(self.activities))
         except AIUnavailable:
             self.add("E3", ERROR, "The AI didn't answer")
             return
         found = [evidence("form", "supplies", supplies), evidence("registry", "activities", self.activities)]
+        if answer.item:
+            found.append(evidence("form", "item", answer.item))
         if answer.verdict == "compatible" and answer.cited in self.activities:
             self.add("E3", PASS, f'Fits the registered activity "{answer.cited}". {answer.reason}'.strip(),
                      evidence=found)
         elif answer.verdict == "compatible":
             self.add("E3", REVIEW, "The AI cited an activity that isn't in the registry answer", evidence=found)
+        elif answer.verdict == "unchecked":
+            self.add("E3", REVIEW, f"Not everything they supply was compared with the registration: {answer.item}", evidence=found, kind="unchecked")
         elif answer.verdict == "unclear":
             self.add("E3", VENDOR, f"Unclear whether this fits the registration. {answer.reason}".strip(),
                      ask="Please describe more exactly what you will supply to us.", evidence=found, kind="unclear")

@@ -14,7 +14,7 @@ NEEDS = {
     "H2": "the right PAN", "H3": "the right GSTIN", "H4": "a matching PAN and GSTIN", "H5": "the right state",
     "H6": "the right IFSC", "H7.pan": "the right PAN", "H7.gstin": "the right GSTIN",
     "H7.account": "the right account number", "H8": "a GSTIN we can find", "H9": "a working bank account",
-    "H12": "the right tax number", "E1": "an account in the business's name", "E3": "a clearer description", "E5": "the right business name", "E5.type": "the right business type",
+    "H12": "the right tax number", "H13": "bank details", "E1": "an account in the business's name", "E3": "a clearer description", "E5": "the right business name", "E5.type": "the right business type",
     "B1": "the right company number", "B2": "the right Udyam number", "C": "a document that meets your rule",
 }
 
@@ -37,7 +37,7 @@ def needed(findings: list[dict]) -> list[str]:
 
 def what_arka_did(run: dict) -> str:
     if run["rule"] == "question":
-        return "Answered a question" if run["status"] == WAITING else "Passed to a person. Too many questions"
+        return "Answered a question" if run["status"] == WAITING else "Sent to a person. Too many questions"
     if run["status"] == APPROVED:
         name = goes_by(run)
         return f"Approved. Registered as {name}" if name else "Approved"
@@ -45,7 +45,7 @@ def what_arka_did(run: dict) -> str:
         things = needed(run["findings"])
         return f"Asked for {' and '.join(things)}" if len(things) <= 2 else f"Asked for {len(things)} things"
     why = short_reason({"status": run["status"], "attempts": {}}, run) or (run["reasons"] or [""])[0]
-    return f"{'Rejected' if run['status'] == REJECTED else 'Passed to a person'}. {why}"
+    return f"{'Rejected' if run['status'] == REJECTED else 'Sent to a person'}. {why}"
 
 
 def why_it_ran(replies: list[dict], began: str) -> str:
@@ -76,8 +76,9 @@ def steps(runs: list[dict], events: list[dict]) -> list[dict]:
         if e["kind"] in ACTIONS:
             before = (e["data"].get("agent_result") or {}).get("status")
             out.append({"run": None, "who": e["actor"], "did": e["text"], "at": e["created_at"],
-                        "overruled": e["kind"] == "reopen" and before in (APPROVED, REJECTED)
-                        or e["kind"] == "approve" and bool(e["data"].get("failed_checks"))})
+                        # Only a decision Arka made can be overruled. A case it passed on had none.
+                        "overruled": e["kind"] == "reopen" and before in (APPROVED, REJECTED),
+                        "over_a_check": e["kind"] == "approve" and bool(e["data"].get("failed_checks"))})
     return sorted(out, key=lambda s: s["at"], reverse=True)
 
 

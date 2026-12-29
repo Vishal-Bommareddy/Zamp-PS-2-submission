@@ -4,9 +4,9 @@ import { endSession, me, setMe } from "./main.js";
 import { frame } from "./staff.js";
 import { page } from "./vendor.js";
 
-const details = d => html`<dl><dt>User ID</dt><dd>${d.uid}</dd><dt>Password</dt><dd class="code">${d.password}</dd></dl>
+export const details = d => html`<dl><dt>User ID</dt><dd>${d.uid}</dd><dt>Password</dt><dd class="code">${d.password}</dd></dl>
   <button type="button" class="plain" data-copy="User ID: ${d.uid}\nPassword: ${d.password}">Copy both</button>`;
-function wireCopy(root) {
+export function wireCopy(root) {
   const b = $("[data-copy]", root);
   b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch { b.textContent = "Select and copy them instead"; }
@@ -20,9 +20,9 @@ export async function account() {
   if (me.role === "vendor") { here = stillHere(); page("", "account"); } else here = await frame("account", "");
   const d = await api("account");
   if (!here()) return;
-  $("main").innerHTML = html`<div class="split"><div><h1>Your sign-in details</h1><p class="after">Use these to come back from any browser.${d.named || me.role !== "vendor" ? "" : " Your user ID changes to your business name when you send your application."}</p>
-    <section><h2>${d.kept ? "Your copy is kept" : "Your copy is temporary"}</h2><p>${d.kept ? "Everything in it stays, for you and the vendors you made." : "Everything in it is deleted a day after you last used it, unless you keep it."}</p>
-      ${d.kept ? "" : html`<button type="button" class="plain" data-keep>Keep my copy</button>`}</section></div>
+  $("main").innerHTML = html`<div class="split"><div><h1>Your sign-in details</h1><p class="after">These work in any browser.${d.named || me.role !== "vendor" ? "" : " Once you apply, your user ID becomes your business name."}</p>
+    <section><h2>Your demo data</h2><p>${d.kept ? "Kept. It won't be deleted." : "Deleted a day after you last use it."}</p>
+      ${d.kept ? "" : html`<button type="button" class="plain" data-keep>Keep it</button>`}</section></div>
     <div class="panel secret narrow own-details">${details(d)}</div></div>`;
   wireCopy($("main"));
   const keep = $("[data-keep]");
@@ -31,29 +31,27 @@ export async function account() {
 
 // Someone trying Arka alone is both the vendor and the approver, so the demo notice lets them change sides.
 // Only after pressing Try: whoever signs in with a user ID and password came as that one person.
-const BACK = "vendor-side", TRYING = "trying";
+const TRYING = "trying";
 export const cameByTry = yes => yes ? localStorage.setItem(TRYING, "1") : localStorage.removeItem(TRYING);
 const bothSides = () => me.demo && localStorage.getItem(TRYING);
 export function demoNotice(c) {
   const mine = me.demo && me.role === "vendor", sides = mine && bothSides(), d = c.demo, unknown = d && !d.known;
   if (!sides && !unknown && !d?.fix) return "";
-  return html`<div class="notice"><p><strong>This is a demo.</strong>${unknown ? ` Only the sample vendors are in its registry.${mine ? "" : " Pick one in the form to see a full run."}` : ""}</p>
+  return html`<div class="notice"><p><strong>This is a demo.</strong>${unknown ? ` Only the sample vendors can be looked up.${mine ? "" : " Use one of those to see a full check."}` : ""}</p>
     <p class="links">${unknown && mine ? html`<button type="button" class="link" data-another>Start again with a sample vendor</button>` : ""}
       ${d?.fix ? html`<button type="button" class="link" data-fix>${d.fix.label}</button>` : ""}
       ${sides ? html`<button type="button" class="link" data-side="approver" data-case="${c.id}">See what the approver sees</button>` : ""}</p></div>`;
 }
-export const wayBack = () => {
-  const uid = bothSides() && me.role === "approver" && sessionStorage.getItem(BACK);
-  return uid ? html`<p class="notice"><strong>This is a demo.</strong> You're the approver now. <button type="button" class="link" data-side="vendor">Go back to ${uid}</button></p>` : "";
-};
+// A vendor this visitor made, seen from the approver's side.
+export const wayBack = c => me.role === "approver" && c.other_side && bothSides()
+  ? html`<p class="notice"><strong>This is a demo.</strong> <button type="button" class="link" data-side="vendor" data-uid="${c.other_side}">See what ${c.form.business_name || c.other_side} sees</button></p>` : "";
 addEventListener("click", async e => {
   if (e.target.closest?.("[data-another]")) return leaving("new");
   const b = e.target.closest?.("[data-side]"); if (!b || b.disabled) return;
-  const watch = b.dataset.side === "approver", uid = watch ? me.uid : sessionStorage.getItem(BACK);
+  const watch = b.dataset.side === "approver";
   b.disabled = true;
   try {
-    const user = await api("demo", watch ? { role: "approver" } : { role: "vendor", back: uid });
-    watch ? sessionStorage.setItem(BACK, uid) : sessionStorage.removeItem(BACK);
+    const user = await api("demo", watch ? { role: "approver" } : { role: "vendor", back: b.dataset.uid });
     setMe(user); go(watch ? `/case/${b.dataset.case}/live` : "/");
   } catch (error) { b.textContent = error.message; }
 });
@@ -70,10 +68,10 @@ export async function leaving(to) {
     if (vendor && !await api("vendor/case")) return out ? endSession() : go("/");  // nothing was sent, so nothing to keep
     d = await api("account");
   } catch { return endSession(); }
-  const [title, text, main, other] = !out ? ["Start as a new vendor", `${d.uid} stays in your copy of Arka. To come back to it, sign in with these details.`, "Start as a new vendor", "Delete this one and start again"]
+  const [title, text, main, other] = !out ? ["Start as a new vendor", `You'll need these to get back to ${d.uid}.`, "Start as a new vendor", "Delete this one and start again"]
     : [d.kept ? "Before you sign out" : vendor ? `Keep ${d.uid}?` : "Keep your changes?",
-      d.kept ? "Your copy of Arka is kept. Sign in again with these details, from any device." : "Keep them and you can sign in again with these details, from any device. Otherwise your copy of Arka is deleted a day after you last used it.",
-      d.kept ? "Sign out" : "Keep and sign out", vendor ? "Delete it and sign out" : "Reset the sample cases and sign out"];
+      d.kept ? "You'll need these to sign in again." : `You'll need these to sign in again. ${vendor ? "If you don't keep it, it's deleted after a day." : "If you don't keep them, they're deleted after a day. Resetting puts the sample cases back as they were."}`,
+      d.kept ? "Sign out" : "Keep and sign out", vendor ? "Delete it and sign out" : "Reset and sign out"];
   const box = document.createElement("dialog");
   box.className = "small-box"; box.setAttribute("aria-labelledby", "leaving");
   box.innerHTML = html`<h2 id="leaving">${title}</h2><p>${text}</p>

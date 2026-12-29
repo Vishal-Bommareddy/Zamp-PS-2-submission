@@ -148,6 +148,8 @@ class Database:
                                         ("cases", "insisted", "TEXT NOT NULL DEFAULT '[]'"),
                                         # which details Arka filled in, and from which document
                                         ("cases", "filled", "TEXT NOT NULL DEFAULT '{}'"),
+                                        # a message asking to be paid into an account they never entered
+                                        ("cases", "other_account", "TEXT NOT NULL DEFAULT ''"),
                                         ("users", "space", "TEXT NOT NULL DEFAULT ''"),  # see copies.py
                                         ("cases", "space", "TEXT NOT NULL DEFAULT ''"),
                                         ("users", "demo", "INTEGER NOT NULL DEFAULT 0"),

@@ -153,3 +153,11 @@ def test_pan_letter_must_fit_the_business():
 def test_foreign_tax_numbers(country, number, expected):
     from app.tax_ids import judge
     assert judge(country, number) == expected
+
+
+@pytest.mark.parametrize("text, found", [
+    ("please pay us at account 999988887777", "999988887777"), ("New a/c no. 9999 8888 7777", "999988887777"),
+    ("Our account 502749918103 is right", ""), ("Account 0502749918103 is ours", ""),
+    ("Any bank question, call me on 9876543210", ""), ("My GSTIN is 29AAACN0000A1ZH, bank is fine", ""), ("Order 999988887777", "")])
+def test_an_account_number_in_a_message(text, found):
+    assert ids.other_account_in(text, "502749918103") == found

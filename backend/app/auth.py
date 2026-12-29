@@ -152,6 +152,22 @@ class Accounts:
                 "SELECT uid FROM users WHERE space = ? AND demo = 1 AND role = 'vendor' "
                 "AND id IN (SELECT vendor_id FROM cases) ORDER BY id DESC LIMIT 3", [space["id"]])] if space else []
 
+    def sample_vendor(self, user: dict) -> dict:
+        """A vendor in this visitor's copy, for an approver who wants to see a check without applying themselves."""
+        self.only_visitor(user, "approver")
+        token, vendor, _ = self.try_demo("vendor", self.ticket_of(user))
+        self.sign_out(token)  # they stay signed in as the approver
+        return vendor
+
+    def other_side(self, user: dict, case_id: int) -> str:
+        """The visitor's own vendor behind a case, so they can switch to it. The ready-made cases have none."""
+        if not user["demo"]:
+            return ""
+        with self.db.read() as db:
+            row = db.execute("SELECT uid FROM users WHERE demo = 1 AND space = ? AND id = (SELECT vendor_id FROM cases WHERE id = ?)",
+                             [user["space"], case_id]).fetchone()
+        return row["uid"] if row else ""
+
     def ticket_of(self, user: dict) -> str | None:
         """So signing in with a kept password also brings the rest of that copy to this browser."""
         if not user["demo"]:

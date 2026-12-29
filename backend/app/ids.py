@@ -44,6 +44,30 @@ def clean_account(value: str | None) -> str:
     return re.sub(r"[\s-]+", "", value or "").upper().lstrip("0")
 
 
+def valid_iban(value: str) -> bool:
+    """The two digits after the country are worked out from the rest."""
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}", value):
+        return False
+    return int("".join(str(int(c, 36)) for c in value[4:] + value[:4])) % 97 == 1
+
+
+# "please pay account 999988887777": a number near one of these words is taken for a bank account.
+ABOUT_BANK = re.compile(r"\b(a/?c|accounts?|ifsc|bank)\b", re.IGNORECASE)
+LONG_NUMBER = re.compile(r"(?<![\dA-Za-z])\d(?:[ -]?\d){8,17}(?![\dA-Za-z])")
+PHONE = re.compile(r"(phone|mobile|call|whatsapp|contact|number is|\+91)\W*(me|us)?\W*(on|at)?\W*$", re.IGNORECASE)
+
+
+def other_account_in(text: str, known: str) -> str:
+    """An account number in a message that isn't the one on the form."""
+    if not ABOUT_BANK.search(text):
+        return ""
+    for hit in LONG_NUMBER.finditer(text):
+        number = re.sub(r"\D", "", hit[0])
+        if clean_account(number) != clean_account(known) and not (len(number) == 10 and PHONE.search(text[:hit.start()])):
+            return number
+    return ""
+
+
 def account_key(ifsc: str, number: str) -> str:
     """Bank code plus account number, so another branch code can't hide a shared account."""
     return f"{clean(ifsc)[:4]}:{clean_account(number)}"

@@ -69,8 +69,8 @@ def _missed(case: dict, run: dict) -> str:
         return ""
     if f["check"] == "E3" and f.get("kind") == "conflict":
         registered = " and ".join(lower_first(a) for a in (value(f, "registry", "activities") or [])[:2])
-        return f"Registered for {registered}, but offers {lower_first(case['form'].get('supplies', ''))}"
-    return short_reason(case, run) if f["check"] in ("D1", "D2", "D3", "E2", "E4", "H7") else ""
+        return f"Registered for {registered}, but offers {lower_first(value(f, 'form', 'item') or case['form'].get('supplies', ''))}"
+    return short_reason(case, run) if f["check"] in ("D1", "D2", "D3", "D4", "E2", "E4", "H7") else ""
 
 
 def _same_holder(run: dict) -> str:

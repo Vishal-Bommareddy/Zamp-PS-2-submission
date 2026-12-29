@@ -1,5 +1,6 @@
 // Accounts, and what the form asks for.
 import { $, $$, api, count, field, go, html, icon, pause, press, problem, setTitle } from "./lib.js";
+import { details, wireCopy } from "./guest.js";
 import { frame } from "./staff.js";
 import { me } from "./main.js";
 import { ROLE } from "./sidebar.js";
@@ -10,19 +11,19 @@ export async function people() {
   const here = await frame("people", "");
   const users = isAdmin ? await api("users") : [];
   if (!here()) return;
-  $("main").innerHTML = html`<div class="split"><div><h1>${isAdmin ? "Who can sign in" : "Add a vendor"}</h1>
-    <p class="after">They get a user ID and a temporary password, which they change the first time they sign in.</p>
-    ${me.private ? html`<p class="notice">This vendor will only be in your copy of Arka. To add one everyone can see, sign in with the login you were given.</p>` : ""}</div>
-    <div><form class="panel narrow" id="add" novalidate>${field("uid", "User ID", { hint: "For example, verma.signs" })}
+  $("main").innerHTML = html`<div class="split"><div><h1>${isAdmin ? "Accounts" : "Add a vendor"}</h1>
+    <p class="after">You'll get a temporary password to send them. They change it when they first sign in.</p>
+    ${me.private ? html`<p class="notice">Only you will see this vendor. To add one for everyone, sign in with the login you were given.</p>` : ""}</div>
+    <div><form class="panel narrow" id="add" novalidate>${field("uid", "User ID", { hint: "For example, sunrise.traders" })}
       ${isAdmin ? html`<div class="choice" role="group" aria-label="Role">${["vendor", "approver", "admin"].map((r, i) => html`<button type="button" data-role="${r}" aria-pressed="${i === 0}">${ROLE[r]}</button>`)}</div>` : ""}
       <button class="button fit">Create account</button></form><div id="made"></div></div></div>
-    ${isAdmin ? html`<section><h2 id="total"></h2><table class="table"><thead><tr><th>User ID</th><th>Role</th><th></th></tr></thead><tbody id="users"></tbody></table></section>
+    ${isAdmin ? html`<section><h2 id="total"></h2><table class="table users"><thead><tr><th>User ID</th><th>Role</th><th></th></tr></thead><tbody id="users"></tbody></table></section>
       <section><h2>Start the demo again</h2><p>This deletes every application, including visitors' own copies, and puts the sample cases back. Accounts and your form setup stay.</p>
         <button type="button" class="plain" id="wipe">Start again</button></section>` : ""}`;
 
   let role = "vendor";
   $$("[data-role]").forEach(b => b.onclick = () => { role = b.dataset.role; $$("[data-role]").forEach(o => o.setAttribute("aria-pressed", o === b)); });
-  const made = answer => { $("#made").innerHTML = html`<div class="panel narrow secret" role="status"><h2>Send these to them now</h2><dl><dt>User ID</dt><dd>${answer.uid}</dd><dt>Temporary password</dt><dd class="code">${answer.temporary_password}</dd></dl><p class="small">The password won't be shown again.</p></div>`; $("#made").scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+  const made = answer => { $("#made").innerHTML = html`<div class="panel narrow secret" role="status"><h2>Send these to them now</h2>${details({ uid: answer.uid, password: answer.temporary_password })}<p class="small">The password won't be shown again.</p></div>`; wireCopy($("#made")); $("#made").scrollIntoView({ block: "nearest", behavior: "smooth" }); };
   const drawUsers = all => {
     if (!isAdmin) return;
     $("#total").textContent = count(all.length, "account");
@@ -48,13 +49,13 @@ export async function people() {
   };
 }
 
-const HELP = { gstin: "Looked up in the GST registry", company: "Looked up in the company registry", udyam: "Looked up, but self-declared, so it needs one more proof", shop_licence: "A document only, with nothing to look it up in" };
+const HELP = { gstin: "Looked up in the GST registry", company: "Looked up in the company registry", udyam: "Looked up, but self-declared. Needs one more proof", shop_licence: "No registry to check it against" };
 
 // Two ready-made forms. Changing any proof below makes it Custom.
 const START = {
   standard: ["Standard", "GSTIN is required. Other proofs are optional."],
-  flexible: ["Flexible", "No single proof is required. Vendors choose at least one."],
-  custom: ["Custom", "You decide. Set each proof below."],
+  flexible: ["Flexible", "Vendors choose at least one proof."],
+  custom: ["Custom", "Set each proof below."],
 };
 const typeOf = setup => ({ Standard: "standard", Flexible: "flexible" }[setup.name] || "custom");
 
@@ -66,20 +67,20 @@ export async function setup() {
   let draft = structuredClone(current), mine = typeOf(current) === "custom" ? structuredClone(current.business_proof) : null;
   const draw = () => {
     const proof = draft.business_proof, state = p => proof.must.includes(p) ? "must" : proof.accept.includes(p) ? "may" : "no";
-    $("main").innerHTML = html`<h1>What we ask vendors for</h1><p class="after">Changes apply to new applications. Open ones keep the form they started with.</p><div class="rows">
+    $("main").innerHTML = html`<h1>What we ask for</h1><p class="after">Changes only affect new applications.</p><div class="rows">
       <section><div class="say"><h2>Form type</h2><p>${START[typeOf(draft)][1]}</p></div><div><div class="choice" role="group" aria-label="Form type">${Object.keys(START).map(key => html`<button type="button" data-preset="${key}" aria-pressed="${typeOf(draft) === key}">${START[key][0]}</button>`)}</div></div></section>
       <section><div class="say"><h2>Proof of business</h2></div><ul class="asks">${Object.entries(proof_labels).map(([p, label]) => html`<li><div><strong>${label}</strong><small>${HELP[p]}</small></div>
         <div class="choice" role="group" aria-label="${label}">${[["must", "Required"], ["may", "Accepted"], ["no", "Don't ask"]].map(([s, text]) => html`<button type="button" data-proof="${p}" data-state="${s}" aria-pressed="${state(p) === s}">${text}</button>`)}</div></li>`)}</ul></section>
-      <section><div class="say"><h2>Always asked</h2></div><ul class="fine"><li>${icon("check_circle", "match")}<span>PAN and PAN card</span><span>Shows who is legally behind the business</span></li>
-        <li>${icon("check_circle", "match")}<span>Bank account and cheque</span><span>Decides who gets paid, so it can't be turned off</span></li></ul></section>
-      <section><div class="say"><h2>Business activity</h2><p>Arka compares what they offer with what they're registered for.</p></div><div><div class="choice" role="group" aria-label="Check their business activity">${[[true, "Check it"], [false, "Don't check"]].map(([v, text]) => html`<button type="button" data-activity="${v}" aria-pressed="${draft.check_activity === v}">${text}</button>`)}</div></div></section>
+      <section><div class="say"><h2>Always asked</h2></div><ul class="fine"><li>${icon("check_circle", "match")}<span>PAN and PAN card</span><span>Identifies the business for tax</span></li>
+        <li>${icon("check_circle", "match")}<span>Bank account and cheque</span><span>The account you'll pay</span></li></ul></section>
+      <section><div class="say"><h2>Business activity</h2><p>Compares what they sell with what they're registered for.</p></div><div><div class="choice" role="group" aria-label="Check their business activity">${[[true, "Check it"], [false, "Don't check"]].map(([v, text]) => html`<button type="button" data-activity="${v}" aria-pressed="${draft.check_activity === v}">${text}</button>`)}</div></div></section>
       <section><div class="say"><h2>Your own requirements</h2>
-        <p>Name a document and write the rule in plain English. Arka reads it and checks.</p></div><div>
+        <p>Ask for any other document and say what it must show.</p></div><div>
         ${draft.custom.map((c, i) => html`<div class="panel own" data-own="${i}"><div class="grid">${field(`label${i}`, "Document", { value: c.label, hint: "ISO certificate" })}${field(`rule${i}`, "Rule", { value: c.rule, hint: "Must not be expired" })}</div>
           <div class="field"><span>If it doesn't meet the rule</span><div class="choice" role="group">${[["vendor", "Ask the vendor"], ["review", "Send it to an approver"]].map(([v, text]) => html`<button type="button" data-fail="${v}" aria-pressed="${c.if_it_fails === v}">${text}</button>`)}</div></div>
           <button type="button" class="link" data-remove>Remove</button></div>`)}
         <button type="button" class="plain" id="more">${icon("add")}Add a document</button></div></section>
-      <button class="button wide" id="save">Save what we ask for</button></div>`;
+      <button class="button wide" id="save">Save changes</button></div>`;
     const keep = () => { draft.custom.forEach((c, i) => { c.label = $(`[name=label${i}]`).value; c.rule = $(`[name=rule${i}]`).value; }); };
     const redraw = change => { const y = scrollY; keep(); change(); draw(); scrollTo(0, y); };
     $$("[data-preset]").forEach(b => b.onclick = () => redraw(() => { const key = b.dataset.preset;
