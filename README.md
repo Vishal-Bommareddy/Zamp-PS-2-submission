@@ -23,17 +23,7 @@ No account is needed. Each visitor works on a separate copy of the data.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[Onboarding form] --> B[Document reading]
-    B --> C[Verification]
-    C --> D{Decision policy}
-    D --> E[Approved]
-    D --> F[Pending: vendor]
-    D --> G[Pending: approver]
-    D --> H[Rejected]
-    F -->|Reply| C
-```
+![Process flow: onboarding form, document reading, verification, then approved, pending or rejected](docs/process-flow.png)
 
 1. The vendor fills in one form and uploads a GST certificate, a PAN card, and a cancelled cheque or bank letter. Details are copied from each file into the form. The vendor types the account number.
 2. The AI reads the documents without seeing what was typed in the form.
