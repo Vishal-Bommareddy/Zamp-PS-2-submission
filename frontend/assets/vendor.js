@@ -111,7 +111,7 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
 
   const form = $("form");
   const keepDraft = () => { draft = { ...read(form), of: me.id }; try { sessionStorage.setItem("draft", JSON.stringify(draft)); } catch { /* storage is full or off */ } };
-  const reader = reads ? readAhead(form, () => { arrange(); keepDraft(); }) : { chosen() {}, busy: new Set(), filled: () => ({}) };
+  const reader = reads ? readAhead(form, () => { arrange(); keepDraft(); }) : { chosen() {}, sampled() {}, busy: new Set(), filled: () => ({}) };
   files(form, reader.chosen); watch(form);
   ["input", "change"].forEach(kind => form.addEventListener(kind, keepDraft));
   FIELDS.forEach(n => { if (last[n] && form[n]) form[n].value = last[n]; });
@@ -156,7 +156,7 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
       $$("[data-field]", form).forEach(box => problem(box.dataset.field, "", form));
       // What the documents say is read from them, like any vendor's. The rest was typed for this sample.
       const typed = left => FIELDS.forEach(n => { if (form[n] && (!left || !form[n].value)) form[n].value = !left && reads && FROM_FILES.includes(n) ? "" : s.form[n] || ""; });
-      typed(false);
+      typed(false); reader.sampled();
       if (must.length !== 1 || must[0] !== "gstin") $('[data-add="gstin"]:not([hidden])', form)?.click();  // a client who doesn't insist on a GSTIN
       arrange();
       await Promise.all(Object.entries(s.files).map(([slot, name]) => attach(form, slot, s.vendor, name)));
@@ -228,7 +228,8 @@ function readAhead(form, changed) {
   form.addEventListener("input", e => { if (filled[e.target.name]) forget(e.target.name); });
   // They type the account number, so it can be compared with the cheque. We say if it differs, never what the cheque shows.
   const account = form.account_number, note = $(".from", account.closest(".field")), usual = note.textContent;
-  const plain = () => { note.textContent = usual; note.classList.remove("differs"); };
+  let given = false;  // the number came with a sample vendor, so nobody has to type it
+  const plain = () => { note.textContent = given ? "Filled in for this sample. A real vendor types it." : usual; note.classList.remove("differs"); };
   note.setAttribute("role", "status");
   async function compare() {
     const number = account.value.trim(), file = form.together.checked ? bank.combined : bank.bank_proof;
@@ -238,7 +239,7 @@ function readAhead(form, changed) {
     if (same !== false) return plain();
     note.textContent = "This doesn't match the number on your cheque or bank letter. Please check it."; note.classList.add("differs");
   }
-  account.addEventListener("input", plain);
+  account.addEventListener("input", () => { given = false; plain(); });
   account.addEventListener("change", compare);
   form.together.addEventListener("change", compare);
   async function look(slot, file, sample, say) {
@@ -263,6 +264,7 @@ function readAhead(form, changed) {
   }
   return {
     busy,
+    sampled() { given = true; plain(); },
     filled: () => Object.fromEntries(Object.entries(filled).filter(([name]) => shown(form[name])).map(([name, f]) => [name, f.from])),
     chosen(input) {
       const box = input.closest("[data-slot]"), slot = box.dataset.slot, file = input.files[0], sample = input.sample;
