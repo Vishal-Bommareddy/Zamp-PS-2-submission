@@ -111,7 +111,15 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
 
   const form = $("form");
   const keepDraft = () => { draft = { ...read(form), of: me.id }; try { sessionStorage.setItem("draft", JSON.stringify(draft)); } catch { /* storage is full or off */ } };
-  const reader = reads ? readAhead(form, () => { arrange(); keepDraft(); }) : { chosen() {}, sampled() {}, busy: new Set(), filled: () => ({}) };
+  // They can't send while a file is being read: it may fill a box, or turn out to be the wrong document.
+  const send = $("form>.button"), words = send.innerHTML;
+  let held = false;
+  const hold = () => {
+    const reading = reader.busy.size > 0;
+    if (reading === held || reading && send.disabled) return;  // already sending
+    held = send.disabled = reading; send.innerHTML = reading ? html`<span class="spin"></span>Reading your files` : words;
+  };
+  const reader = reads ? readAhead(form, () => { arrange(); keepDraft(); }, hold) : { chosen() {}, sampled() {}, busy: new Set(), filled: () => ({}) };
   files(form, reader.chosen); watch(form);
   ["input", "change"].forEach(kind => form.addEventListener(kind, keepDraft));
   FIELDS.forEach(n => { if (last[n] && form[n]) form[n].value = last[n]; });
@@ -163,7 +171,7 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
       await Promise.all(reader.busy);
       typed(true); arrange(); keepDraft();
       note.innerHTML = html`Filled in as <strong>${s.form.business_name}</strong>.${s.used ? " This one has applied before, so it will come up as a duplicate." : ""} <button type="button" class="link">Go to Send</button>`;
-      $("button", note).onclick = () => { const send = $("form>.button"); send.scrollIntoView({ block: "center", behavior: "smooth" }); send.focus({ preventScroll: true }); };
+      $("button", note).onclick = () => { send.scrollIntoView({ block: "center", behavior: "smooth" }); send.focus({ preventScroll: true }); };
     } catch (error) { note.textContent = error.message || "We couldn't fill it in. Please try again."; b.setAttribute("aria-pressed", "false"); }
     all.forEach(o => { o.disabled = false; });
   });
@@ -190,22 +198,11 @@ function apply(setup, last = {}, before = 0) {  // `before`: their earlier appli
   };
   form.onsubmit = async e => {
     e.preventDefault();
-    if (!check() && reader.busy.size) {  // a file we're still reading may fill the gap
-      const send = $("form>.button"), words = send.innerHTML;
-      send.disabled = true; send.innerHTML = html`<span class="spin"></span>Reading your files`;
-      await Promise.all(reader.busy);
-      send.disabled = false; send.innerHTML = words;
-      if (check()) {  // filled in just now, so they see it before it goes
-        $(".form-problem", form)?.remove();
-        send.insertAdjacentHTML("beforebegin", html`<p class="form-note" role="status">We've filled in the rest from your files. Check it, then press Send.</p>`);
-        return;
-      }
-    }
-    $(".form-note", form)?.remove();
+    check();
     if (stopAtProblem(form)) return;
     const data = { country: "India", ...read(form) };
     if (form.abroad.checked && form.country_pick.value !== "other") data.country = form.country_pick.value;
-    if (await press($("form>.button"), "Sending", "Sent", () => deliver("vendor/case", pack({ form: JSON.stringify(data), filled: JSON.stringify(reader.filled()) }, form), async () => ((await api("vendor/case"))?.id || 0) !== before))) { forgetDraft(); if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
+    if (await press(send, "Sending", "Sent", () => deliver("vendor/case", pack({ form: JSON.stringify(data), filled: JSON.stringify(reader.filled()) }, form), async () => ((await api("vendor/case"))?.id || 0) !== before))) { forgetDraft(); if (me.demo) setMe(await api("me")); await pause(700); go("/"); }
   };
 }
 
@@ -219,10 +216,11 @@ function stopAtProblem(form) {
 
 // ---------- reading a file as soon as it's chosen ----------
 const FROM_FILES = ["business_name", "business_type", "state", "pan", "gstin", "ifsc"];
+const READ_WAIT = 30000;  // when Google is slow they can send anyway, and the reading finishes with the checks
 const SOURCE = { gst_certificate: "From your GST certificate", pan_card: "From your PAN card", bank_proof: "From your cheque or bank letter" };
 
 // Fills in empty boxes only. Anything the vendor typed or corrected is theirs, and stays.
-function readAhead(form, changed) {
+function readAhead(form, changed, waiting) {
   const filled = {}, latest = {}, busy = new Set(), bank = {};  // bank: which file holds the cheque
   const forget = name => { delete filled[name]; $(`[data-field="${name}"] .from`, form)?.remove(); };
   form.addEventListener("input", e => { if (filled[e.target.name]) forget(e.target.name); });
@@ -276,8 +274,8 @@ function readAhead(form, changed) {
       $(".heard", box)?.remove();
       if (!file) return changed();
       box.insertAdjacentHTML("beforeend", html`<p class="heard" role="status"></p>`);
-      const line = $(".heard", box), job = look(slot, file, sample, (text, look) => { line.innerHTML = html`${text}`; line.classList.toggle("look", !!look); }).finally(() => busy.delete(job));
-      busy.add(job);
+      const line = $(".heard", box), job = Promise.race([pause(READ_WAIT), look(slot, file, sample, (text, look) => { line.innerHTML = html`${text}`; line.classList.toggle("look", !!look); })]).finally(() => { busy.delete(job); waiting(); });
+      busy.add(job); waiting();
     },
   };
 }

@@ -70,7 +70,7 @@ section{margin-top:var(--s7)} section>h2+*{margin-top:20px} section>p{max-width:
 @media (min-width:1181px){
   .rows{--say:clamp(220px,25%,360px);--gap:56px} .rows section{display:grid;grid-template-columns:var(--say) minmax(0,1fr);column-gap:var(--gap);align-items:start}
   .rows section+section{border-top:1px solid var(--well-2);padding-top:var(--s6);margin-top:var(--s6)}
-  .rows>:is(.button,.form-problem,.form-note){margin-left:calc(var(--say) + var(--gap));width:calc(100% - var(--say) - var(--gap))} .rows>.button.wide{width:fit-content}
+  .rows>:is(.button,.form-problem){margin-left:calc(var(--say) + var(--gap));width:calc(100% - var(--say) - var(--gap))} .rows>.button.wide{width:fit-content}
   .rows>.early+section{border-top:1px solid var(--well-2);padding-top:var(--s6)} .rows>.early{margin-left:calc(var(--say) + var(--gap))}
   .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:var(--s7);align-items:start}
   .stream{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--s6)} .stream :is(.moment,.ending){grid-column:1/-1}
@@ -162,7 +162,7 @@ aside{padding:28px 28px 28px 0}
 .door:has(.try){padding-top:clamp(24px,7vh,88px);padding-bottom:24px} .door:has(.try) h1{margin:var(--s5) 0 var(--s4)} .door:has(.try) h2{margin:28px 0 14px}
 .door:has(.try) form.panel{gap:14px;margin-top:0} .door:has(.try) .button{height:50px}
 .welcome .door{width:100%;margin:auto;padding:24px} .welcome .door h1{margin-top:0}
-.does{margin-bottom:var(--s5);color:var(--ink-2)} .lead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--s4)} .picks.one{grid-template-columns:1fr;margin-top:20px} .small-box .picks span{color:var(--ink-2)} .form-note{margin-top:var(--s6)} .form-note+.button{margin-top:var(--s4)!important} .outcome .why{color:var(--ink);overflow-wrap:anywhere}
+.does{margin-bottom:var(--s5);color:var(--ink-2)} .lead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--s4)} .picks.one{grid-template-columns:1fr;margin-top:20px} .small-box .picks span{color:var(--ink-2)} .outcome .why{color:var(--ink);overflow-wrap:anywhere}
 .button.second:not(.done){background:var(--well-2);color:var(--ink)} .button.second:not(.done):hover{background:var(--line)}
 .notice .link,.picked .link{font-size:inherit} .notice:has(.links){display:flex;flex-wrap:wrap;gap:4px 12px} .notice .links{display:contents} .notice .links:empty{display:none}
 .picks{display:grid;grid-template-columns:1fr 1fr;gap:10px} .picks button{display:grid;align-content:start;padding:15px 18px 17px;border:1px solid var(--line);border-radius:14px;background:var(--page);text-align:left;cursor:pointer;transition:background .15s} .picks button:hover{background:var(--well)} .picks button>*{display:block} .picks span{margin-top:2px;color:var(--ink-2);font-size:15px} .picks [aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
