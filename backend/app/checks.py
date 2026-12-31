@@ -1,4 +1,4 @@
-"""Every check from decision-rules.md. Checks report findings; decide.py picks the result.
+"""Every check Arka makes. Checks report findings; decide.py picks the result.
 
 A check runs only when what it needs is present, readable and consistent.
 Otherwise it reports NOT_RUN, which is neither a pass nor a review flag.

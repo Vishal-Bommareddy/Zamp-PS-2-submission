@@ -1,0 +1,329 @@
+{
+  "_about": "SIMULATED answers for invented vendors. SIMB is not a real bank code. Bank accounts are stored without leading zeros.",
+  "gst": {
+    "29AAACN0000A1ZH": {
+      "status": "active",
+      "legal_name": "Nilgiri Office Supplies Private Limited",
+      "trade_name": "Nilgiri Office Supplies",
+      "activities": [
+        "Wholesale Business",
+        "Office stationery and paper products"
+      ]
+    },
+    "27AAACN0000A1ZL": {
+      "status": "active",
+      "legal_name": "Nilgiri Office Supplies Private Limited",
+      "trade_name": "Nilgiri Office Supplies",
+      "activities": [
+        "Wholesale Business",
+        "Office stationery and paper products"
+      ]
+    },
+    "27ABCPS0000K1Z0": {
+      "status": "active",
+      "legal_name": "Rakesh Kumar Sharma",
+      "trade_name": "Sharma Displays",
+      "activities": [
+        "Retail Business",
+        "Display boards and stands"
+      ]
+    },
+    "27BCDPV0000L1ZR": {
+      "status": "active",
+      "legal_name": "Sunita Verma",
+      "trade_name": "Verma Signs",
+      "activities": [
+        "Works Contract",
+        "Signboards and printed signage"
+      ]
+    },
+    "36AABCC0000M1Z7": {
+      "status": "active",
+      "legal_name": "Crestline Ventures Private Limited",
+      "trade_name": "Crestline Ventures",
+      "activities": [
+        "Restaurant services",
+        "Outdoor catering services"
+      ]
+    },
+    "33AACFK0000N1ZW": {
+      "status": "active",
+      "legal_name": "Kaveri Packaging",
+      "trade_name": "Kaveri Packaging",
+      "activities": [
+        "Factory / Manufacturing",
+        "Cartons and packing boxes"
+      ]
+    },
+    "24AADCM0000P1ZU": {
+      "status": "active",
+      "legal_name": "Mahi Textiles Private Limited",
+      "trade_name": "Mahi Textiles",
+      "activities": [
+        "Factory / Manufacturing",
+        "Woven cotton fabrics"
+      ]
+    },
+    "07AAECT0000Q1ZG": {
+      "status": "cancelled",
+      "legal_name": "Trident Pumps Private Limited",
+      "trade_name": "Trident Pumps",
+      "activities": [
+        "Wholesale Business",
+        "Pumps for liquids"
+      ]
+    },
+    "29AAFCB0000R1ZP": {
+      "status": "active",
+      "legal_name": "Blue Hill Traders Private Limited",
+      "trade_name": "Blue Hill Traders",
+      "activities": [
+        "Wholesale Business",
+        "Office furniture"
+      ]
+    },
+    "27AAGCO0000T1ZB": {
+      "status": "suspended",
+      "legal_name": "Orchid Labs Private Limited",
+      "trade_name": "Orchid Labs",
+      "activities": [
+        "Supplier of Services",
+        "Technical testing and analysis services"
+      ]
+    },
+    "29AAFCF0000U1ZF": {
+      "status": "active",
+      "legal_name": "Falcon Interiors Private Limited",
+      "trade_name": "Falcon Interiors",
+      "activities": [
+        "Works Contract",
+        "Interior design services"
+      ]
+    },
+    "29AAACJ0000B1ZJ": {
+      "status": "active",
+      "legal_name": "Juniper Stationers Private Limited",
+      "trade_name": "Juniper Stationers",
+      "activities": [
+        "Wholesale Business",
+        "Paper and printing supplies"
+      ]
+    },
+    "27BRTPD0000C1ZH": {
+      "status": "active",
+      "legal_name": "Kavita Deshpande",
+      "trade_name": "Marigold Uniforms",
+      "activities": [
+        "Retail Business",
+        "Tailoring and garments"
+      ]
+    },
+    "33AAGFT0000D1Z4": {
+      "status": "active",
+      "legal_name": "Tidewater Cleaning LLP",
+      "trade_name": "Tidewater Cleaning",
+      "activities": [
+        "Cleaning and housekeeping services"
+      ]
+    },
+    "32AAHCL0000E1ZH": {
+      "status": "active",
+      "legal_name": "Lantern Studio Private Limited",
+      "trade_name": "Lantern Studio",
+      "activities": [
+        "Retail Business",
+        "Lamps and light fittings"
+      ]
+    },
+    "24AAFCC0000F1ZN": {
+      "status": "active",
+      "legal_name": "Copperleaf Furniture Private Limited",
+      "trade_name": "Copperleaf Furniture",
+      "activities": [
+        "Factory / Manufacturing",
+        "Wooden furniture"
+      ]
+    },
+    "07AAJCB0000G1ZE": {
+      "status": "active",
+      "legal_name": "Banyan Signals Private Limited",
+      "trade_name": "Banyan Signals",
+      "activities": [
+        "Wholesale Business",
+        "Security and access systems"
+      ]
+    },
+    "27CDEPK0000H1Z7": {
+      "status": "active",
+      "legal_name": "Anjali Kulkarni",
+      "trade_name": "Gokul Print Works",
+      "activities": [
+        "Works Contract",
+        "Printing services"
+      ]
+    },
+    "32DEFPM0000J1Z5": {
+      "status": "active",
+      "legal_name": "Roopa Menon",
+      "trade_name": "Roopa Flowers",
+      "activities": [
+        "Retail Business",
+        "Fresh flowers and plants"
+      ]
+    },
+    "36AAKCS0000K1ZM": {
+      "status": "active",
+      "legal_name": "Spice Route Kitchens Private Limited",
+      "trade_name": "Spice Route Kitchens",
+      "activities": [
+        "Restaurant services",
+        "Outdoor catering services"
+      ]
+    },
+    "29AALCB0000M1ZT": {
+      "status": "active",
+      "legal_name": "Banquet Lane Foods Private Limited",
+      "trade_name": "Banquet Lane Foods",
+      "activities": [
+        "Outdoor catering services"
+      ]
+    }
+  },
+  "company": {
+    "U51909KA2015PTC000001": {
+      "status": "active",
+      "legal_name": "Nilgiri Office Supplies Private Limited",
+      "directors": [
+        "Anita Rao",
+        "Devan Pillai"
+      ],
+      "activities": [
+        "Wholesale of office stationery"
+      ]
+    }
+  },
+  "udyam": {
+    "UDYAM-MH-01-0000001": {
+      "status": "active",
+      "enterprise_name": "Verma Signs",
+      "owner_name": "Sunita Verma",
+      "activities": [
+        "Manufacture of signboards"
+      ]
+    }
+  },
+  "bank": {
+    "SIMB0000101:502791538101": {
+      "valid": true,
+      "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED"
+    },
+    "SIMB0000102:502770728102": {
+      "valid": true,
+      "name": "MR RAKESH KR SHARMA"
+    },
+    "SIMB0000103:502749918103": {
+      "valid": true,
+      "name": "MR VIKAS VERMA"
+    },
+    "SIMB0000103:502741818113": {
+      "valid": true,
+      "name": "MRS SUNITA VERMA"
+    },
+    "SIMB0000103:502733718123": {
+      "valid": true,
+      "name": "S VERMA"
+    },
+    "SIMB0000103:502725618133": {
+      "valid": true,
+      "name": "SUNITA VERMA AND VIKAS VERMA"
+    },
+    "SIMB0000103:502717518143": {
+      "valid": true,
+      "name": "VIKAS TRADERS"
+    },
+    "SIMB0000104:502729108104": {
+      "valid": true,
+      "name": "CRESTLINE VENTURES PVT LTD"
+    },
+    "SIMB0000105:502708298105": {
+      "valid": true,
+      "name": "KAVERI PACKAGING"
+    },
+    "SIMB0000106:502787488106": {
+      "valid": true,
+      "name": "MAHI TEXTILES PRIVATE LIMITED"
+    },
+    "SIMB0000106:502779388116": {
+      "valid": true,
+      "name": "KIRAN JOSHI"
+    },
+    "SIMB0000107:502766678107": {
+      "valid": true,
+      "name": "TRIDENT PUMPS PRIVATE LIMITED"
+    },
+    "SIMB0000109:502725058109": {
+      "valid": true,
+      "name": "ORCHID LABS PRIVATE LIMITED"
+    },
+    "SIMB0000110:502704248110": {
+      "valid": true,
+      "name": "ARJUN MEHTA"
+    },
+    "SIMB0000101:502783438111": {
+      "valid": true,
+      "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIM"
+    },
+    "SIMB0000101:502775338121": {
+      "valid": true,
+      "name": ""
+    },
+    "SIMB0000301:703101580146": {
+      "valid": true,
+      "name": "JUNIPER STATIONERS PVT LTD"
+    },
+    "SIMB0000302:703102580246": {
+      "valid": true,
+      "name": "MRS KAVITA DESHPANDE"
+    },
+    "SIMB0000303:703103580346": {
+      "valid": true,
+      "name": "TIDEWATER CLEANING LLP"
+    },
+    "SIMB0000304:703104580446": {
+      "valid": true,
+      "name": "LANTERN STUDIO PRIVATE LIMITED"
+    },
+    "SIMB0000305:703105580546": {
+      "valid": true,
+      "name": "COPPERLEAF FURNITURE PVT LTD"
+    },
+    "SIMB0000306:703106580646": {
+      "valid": true,
+      "name": "BANYAN SIGNALS PRIVATE LIMITED"
+    },
+    "SIMB0000307:703207580746": {
+      "valid": true,
+      "name": "MRS ANJALI KULKARNI"
+    },
+    "SIMB0000307:703107580746": {
+      "valid": true,
+      "name": "MR SANJAY KULKARNI"
+    },
+    "SIMB0000308:703208580846": {
+      "valid": true,
+      "name": "MRS ROOPA MENON"
+    },
+    "SIMB0000308:703108580846": {
+      "valid": true,
+      "name": "MR ARUN MENON"
+    },
+    "SIMB0000309:703109580946": {
+      "valid": true,
+      "name": "SPICE ROUTE KITCHENS PVT LTD"
+    },
+    "SIMB0000310:703110581046": {
+      "valid": true,
+      "name": "BANQUET LANE FOODS PRIVATE LIMITED"
+    }
+  }
+}

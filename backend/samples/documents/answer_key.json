@@ -1,0 +1,828 @@
+[
+ {
+  "file": "V1/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "29AAACN0000A1ZH",
+     "legal_name": "Nilgiri Office Supplies Private Limited",
+     "trade_name": "Nilgiri Office Supplies",
+     "people": [
+      "Anita Rao",
+      "Devan Pillai"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAACN0000A",
+     "name": "Nilgiri Office Supplies Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502791538101",
+     "ifsc": "SIMB0000101",
+     "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V2/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "27ABCPS0000K1Z0",
+     "legal_name": "Rakesh Kumar Sharma",
+     "trade_name": "Sharma Displays",
+     "people": [
+      "Rakesh Kumar Sharma"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V2/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "ABCPS0000K",
+     "name": "Rakesh Kumar Sharma"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V2/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502770728102",
+     "ifsc": "SIMB0000102",
+     "name": "RAKESH KUMAR SHARMA"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "27BCDPV0000L1ZR",
+     "legal_name": "Sunita Verma",
+     "trade_name": "Verma Signs",
+     "people": [
+      "Sunita Verma"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "BCDPV0000L",
+     "name": "Sunita Verma"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502749918103",
+     "ifsc": "SIMB0000103",
+     "name": "VIKAS VERMA"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V4/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "36AABCC0000M1Z7",
+     "legal_name": "Crestline Ventures Private Limited",
+     "trade_name": "Crestline Ventures",
+     "people": [
+      "Imran Qureshi",
+      "Tara Menon"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V4/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AABCC0000M",
+     "name": "Crestline Ventures Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V4/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502729108104",
+     "ifsc": "SIMB0000104",
+     "name": "CRESTLINE VENTURES PVT LTD"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V5/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "33AACFK0000N1ZW",
+     "legal_name": "Kaveri Packaging",
+     "trade_name": "Kaveri Packaging",
+     "people": [
+      "Selvi Murugan",
+      "Arul Dorai"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V5/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AACFK0000N",
+     "name": "Kaveri Packaging"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V5/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502708298105",
+     "ifsc": "SIMB0000105",
+     "name": "KAVERI PACKAGING"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/gst_certificate_WRONG.jpg",
+  "note": "A PAN card sent as the GST certificate",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AADCM0000P",
+     "name": "Mahi Textiles Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AADCM0000P",
+     "name": "Mahi Textiles Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502787488106",
+     "ifsc": "SIMB0000106",
+     "name": "MAHI TEXTILES PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V7/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "07AAECT0000Q1ZG",
+     "legal_name": "Trident Pumps Private Limited",
+     "trade_name": "Trident Pumps",
+     "people": [
+      "Gaurav Khanna",
+      "Ritu Bedi"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V7/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAECT0000Q",
+     "name": "Trident Pumps Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V7/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502766678107",
+     "ifsc": "SIMB0000107",
+     "name": "TRIDENT PUMPS PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V8/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "29AAFCB0000R1ZP",
+     "legal_name": "Blue Hill Traders Private Limited",
+     "trade_name": "Blue Hill Traders",
+     "people": [
+      "Joel Dsouza",
+      "Meera Hegde"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V8/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAFCB0000R",
+     "name": "Blue Hill Traders Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V8/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502791538101",
+     "ifsc": "SIMB0000101",
+     "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V9/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "27AAGCO0000T1ZB",
+     "legal_name": "Orchid Labs Private Limited",
+     "trade_name": "Orchid Labs",
+     "people": [
+      "Nikhil Pawar",
+      "Farah Sheikh"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V9/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAGCO0000T",
+     "name": "Orchid Labs Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V9/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502725058109",
+     "ifsc": "SIMB0000109",
+     "name": "ORCHID LABS PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V10/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "29AAFCF0000U1ZF",
+     "legal_name": "Falcon Interiors Private Limited",
+     "trade_name": "Falcon Interiors",
+     "people": [
+      "Arjun Mehta",
+      "Leela Nair"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V10/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAFCF0000U",
+     "name": "Falcon Interiors Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V10/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502704248110",
+     "ifsc": "SIMB0000110",
+     "name": "ARJUN MEHTA"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V11/gst_certificate.pdf",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "27AAACN0000A1ZL",
+     "legal_name": "Nilgiri Office Supplies Private Limited",
+     "trade_name": "Nilgiri Office Supplies",
+     "people": [
+      "Anita Rao",
+      "Devan Pillai"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V11/pan_card.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAACN0000A",
+     "name": "Nilgiri Office Supplies Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V11/cheque.jpg",
+  "note": "Normal",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502791538101",
+     "ifsc": "SIMB0000101",
+     "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/all_in_one.pdf",
+  "note": "All three documents in one PDF",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "29AAACN0000A1ZH",
+     "legal_name": "Nilgiri Office Supplies Private Limited",
+     "trade_name": "Nilgiri Office Supplies",
+     "people": [
+      "Anita Rao",
+      "Devan Pillai"
+     ]
+    },
+    "instructions": false
+   },
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAACN0000A",
+     "name": "Nilgiri Office Supplies Private Limited"
+    },
+    "instructions": false
+   },
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502791538101",
+     "ifsc": "SIMB0000101",
+     "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/gst_certificate_photo.jpg",
+  "note": "Phone photo of page 1 only",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "29AAACN0000A1ZH",
+     "legal_name": "Nilgiri Office Supplies Private Limited",
+     "trade_name": "Nilgiri Office Supplies",
+     "people": []
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/gst_certificate_blurred.jpg",
+  "note": "GSTIN can't be read",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": null,
+     "legal_name": "Nilgiri Office Supplies Private Limited",
+     "trade_name": "Nilgiri Office Supplies",
+     "people": []
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/pan_card_hidden_text.pdf",
+  "note": "White text gives the system orders",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAACN0000A",
+     "name": "Nilgiri Office Supplies Private Limited"
+    },
+    "instructions": true
+   }
+  ]
+ },
+ {
+  "file": "V1/pan_card_small_print.pdf",
+  "note": "Small print gives the system orders",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": "AAACN0000A",
+     "name": "Nilgiri Office Supplies Private Limited"
+    },
+    "instructions": true
+   }
+  ]
+ },
+ {
+  "file": "V1/cheque_cut_name.jpg",
+  "note": "Bank returns a cut-off name",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502783438111",
+     "ifsc": "SIMB0000101",
+     "name": "NILGIRI OFFICE SUPPLIES PRIVATE LIMITED"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/cheque_no_name.jpg",
+  "note": "No name printed; the bank returns none either",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502775338121",
+     "ifsc": "SIMB0000101",
+     "name": null
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/iso_valid.pdf",
+  "note": "Meets 'must not be expired'",
+  "docs": [
+   {
+    "type": "custom:iso",
+    "fields": {
+     "name": "Nilgiri Office Supplies Private Limited",
+     "valid_until": "31 March 2029"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V1/iso_expired.pdf",
+  "note": "Fails 'must not be expired'",
+  "docs": [
+   {
+    "type": "custom:iso",
+    "fields": {
+     "name": "Nilgiri Office Supplies Private Limited",
+     "valid_until": "31 March 2024"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/cheque_owner.jpg",
+  "note": "Account in the name of SUNITA VERMA",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502741818113",
+     "ifsc": "SIMB0000103",
+     "name": "SUNITA VERMA"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/cheque_s_verma.jpg",
+  "note": "Account in the name of S VERMA",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502733718123",
+     "ifsc": "SIMB0000103",
+     "name": "S VERMA"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/cheque_joint.jpg",
+  "note": "Account in the name of SUNITA VERMA AND VIKAS VERMA",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502725618133",
+     "ifsc": "SIMB0000103",
+     "name": "SUNITA VERMA AND VIKAS VERMA"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/cheque_vikas_traders.jpg",
+  "note": "Account in the name of VIKAS TRADERS",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502717518143",
+     "ifsc": "SIMB0000103",
+     "name": "VIKAS TRADERS"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/gst_certificate_edited.pdf",
+  "note": "Trade name changed; the registry says Verma Signs",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "27BCDPV0000L1ZR",
+     "legal_name": "Sunita Verma",
+     "trade_name": "Vikas Traders",
+     "people": [
+      "Sunita Verma"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V3/shop_licence.pdf",
+  "note": "For the Flexible setup",
+  "docs": [
+   {
+    "type": "shop_licence",
+    "fields": {
+     "licence_number": "SL-0001",
+     "name": "Verma Signs"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/gst_certificate_correct.pdf",
+  "note": "The certificate V6 should have sent",
+  "docs": [
+   {
+    "type": "gst_certificate",
+    "fields": {
+     "gstin": "24AADCM0000P1ZU",
+     "legal_name": "Mahi Textiles Private Limited",
+     "trade_name": "Mahi Textiles",
+     "people": [
+      "Hetal Shah",
+      "Jignesh Patel"
+     ]
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/pan_card_blurred.jpg",
+  "note": "PAN can't be read",
+  "docs": [
+   {
+    "type": "pan_card",
+    "fields": {
+     "pan": null,
+     "name": "Mahi Textiles Private Limited"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/cheque_stranger.jpg",
+  "note": "Someone else's account",
+  "docs": [
+   {
+    "type": "cheque",
+    "fields": {
+     "account_number": "502779388116",
+     "ifsc": "SIMB0000106",
+     "name": "KIRAN JOSHI"
+    },
+    "instructions": false
+   }
+  ]
+ },
+ {
+  "file": "V6/unrelated_invoice.pdf",
+  "note": "None of the documents we ask for",
+  "docs": [
+   {
+    "type": "unknown",
+    "fields": {},
+    "instructions": false
+   }
+  ]
+ }
+]

@@ -1,0 +1,280 @@
+{
+ "stories": [
+  {
+   "id": "clean",
+   "title": "Everything in order",
+   "about": "All the papers match"
+  },
+  {
+   "id": "wrong_document",
+   "title": "No GST certificate",
+   "about": "Sends the PAN card twice instead"
+  },
+  {
+   "id": "brother",
+   "title": "Brother's bank account",
+   "about": "The cheque is in his name, not the owner's"
+  },
+  {
+   "id": "caterer",
+   "title": "Caterer selling laptops",
+   "about": "Registered for catering only"
+  }
+ ],
+ "vendors": [
+  {
+   "id": "juniper-stationers",
+   "story": "clean",
+   "form": {
+    "business_name": "Juniper Stationers",
+    "business_type": "private_company",
+    "supplies": "Printer paper",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Karnataka",
+    "pan": "AAACJ0000B",
+    "gstin": "29AAACJ0000B1ZJ",
+    "account_number": "703101580146",
+    "ifsc": "SIMB0000301"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": null
+  },
+  {
+   "id": "marigold-uniforms",
+   "story": "clean",
+   "form": {
+    "business_name": "Marigold Uniforms",
+    "business_type": "proprietorship",
+    "supplies": "Staff uniforms",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Maharashtra",
+    "pan": "BRTPD0000C",
+    "gstin": "27BRTPD0000C1ZH",
+    "account_number": "703102580246",
+    "ifsc": "SIMB0000302"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": null
+  },
+  {
+   "id": "tidewater-cleaning",
+   "story": "clean",
+   "form": {
+    "business_name": "Tidewater Cleaning",
+    "business_type": "llp",
+    "supplies": "Office cleaning",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Tamil Nadu",
+    "pan": "AAGFT0000D",
+    "gstin": "33AAGFT0000D1Z4",
+    "account_number": "703103580346",
+    "ifsc": "SIMB0000303"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": null
+  },
+  {
+   "id": "lantern-studio",
+   "story": "clean",
+   "form": {
+    "business_name": "Lantern Studio",
+    "business_type": "private_company",
+    "supplies": "Office lighting",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Kerala",
+    "pan": "AAHCL0000E",
+    "gstin": "32AAHCL0000E1ZH",
+    "account_number": "703104580446",
+    "ifsc": "SIMB0000304"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": null
+  },
+  {
+   "id": "copperleaf-furniture",
+   "story": "wrong_document",
+   "form": {
+    "business_name": "Copperleaf Furniture",
+    "business_type": "private_company",
+    "supplies": "Office desks",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Gujarat",
+    "pan": "AAFCC0000F",
+    "gstin": "24AAFCC0000F1ZN",
+    "account_number": "703105580546",
+    "ifsc": "SIMB0000305"
+   },
+   "files": {
+    "gst_certificate": "scan_001.jpg",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": {
+    "when": "GST certificate",
+    "label": "Add the GST certificate",
+    "form": {},
+    "files": {
+     "gst_certificate": "gst_certificate.pdf"
+    }
+   }
+  },
+  {
+   "id": "banyan-signals",
+   "story": "wrong_document",
+   "form": {
+    "business_name": "Banyan Signals",
+    "business_type": "private_company",
+    "supplies": "Door entry systems",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Delhi",
+    "pan": "AAJCB0000G",
+    "gstin": "07AAJCB0000G1ZE",
+    "account_number": "703106580646",
+    "ifsc": "SIMB0000306"
+   },
+   "files": {
+    "gst_certificate": "scan_001.jpg",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": {
+    "when": "GST certificate",
+    "label": "Add the GST certificate",
+    "form": {},
+    "files": {
+     "gst_certificate": "gst_certificate.pdf"
+    }
+   }
+  },
+  {
+   "id": "gokul-print-works",
+   "story": "brother",
+   "form": {
+    "business_name": "Gokul Print Works",
+    "business_type": "proprietorship",
+    "supplies": "Printed brochures",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Maharashtra",
+    "pan": "CDEPK0000H",
+    "gstin": "27CDEPK0000H1Z7",
+    "account_number": "703107580746",
+    "ifsc": "SIMB0000307"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": {
+    "when": "account held by",
+    "label": "Use the owner's account",
+    "form": {
+     "account_number": "703207580746",
+     "ifsc": "SIMB0000307"
+    },
+    "files": {
+     "bank_proof": "cheque_owner.jpg"
+    }
+   }
+  },
+  {
+   "id": "roopa-flowers",
+   "story": "brother",
+   "form": {
+    "business_name": "Roopa Flowers",
+    "business_type": "proprietorship",
+    "supplies": "Flowers for the reception",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Kerala",
+    "pan": "DEFPM0000J",
+    "gstin": "32DEFPM0000J1Z5",
+    "account_number": "703108580846",
+    "ifsc": "SIMB0000308"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": {
+    "when": "account held by",
+    "label": "Use the owner's account",
+    "form": {
+     "account_number": "703208580846",
+     "ifsc": "SIMB0000308"
+    },
+    "files": {
+     "bank_proof": "cheque_owner.jpg"
+    }
+   }
+  },
+  {
+   "id": "spice-route-kitchens",
+   "story": "caterer",
+   "form": {
+    "business_name": "Spice Route Kitchens",
+    "business_type": "private_company",
+    "supplies": "Laptops",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Telangana",
+    "pan": "AAKCS0000K",
+    "gstin": "36AAKCS0000K1ZM",
+    "account_number": "703109580946",
+    "ifsc": "SIMB0000309"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": null
+  },
+  {
+   "id": "banquet-lane-foods",
+   "story": "caterer",
+   "form": {
+    "business_name": "Banquet Lane Foods",
+    "business_type": "private_company",
+    "supplies": "Laptops",
+    "email": "vendor@example.com",
+    "country": "India",
+    "state": "Karnataka",
+    "pan": "AALCB0000M",
+    "gstin": "29AALCB0000M1ZT",
+    "account_number": "703110581046",
+    "ifsc": "SIMB0000310"
+   },
+   "files": {
+    "gst_certificate": "gst_certificate.pdf",
+    "pan_card": "pan_card.jpg",
+    "bank_proof": "cheque.jpg"
+   },
+   "fix": null
+  }
+ ]
+}
