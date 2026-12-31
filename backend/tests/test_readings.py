@@ -248,3 +248,29 @@ def test_through_the_web(tmp_path, monkeypatch):
 def test_without_an_ai_the_page_does_not_promise_it(tmp_path):
     app = create_app(Settings(db_path=tmp_path / "w.db", uploads=tmp_path / "uploads", demo=False))
     assert app.state.cases.readings.on() is False
+
+
+# ---------- the account number they type, beside their own cheque ----------
+
+def test_a_typed_account_is_compared_with_the_cheque_without_showing_it(bench):
+    user, sample = bench.new_vendor(), VENDORS["V1"]
+    found, real = choose(bench, user, sample["files"]["bank_proof"], "bank_proof"), sample["form"]["account_number"]
+    assert found["account_file"] and real not in json.dumps(found)
+    reads, same = bench.ai.reads, lambda n, u=user, f=found["account_file"]: bench.cases.same_account(u, f, n)
+    assert (same(real), same("00" + real), same(real[:-1] + "9")) == (True, True, False)
+    assert bench.ai.reads == reads, "it costs no reading"
+    assert same(real, bench.new_vendor()) is None and same(real, user, "unknown") is None
+
+
+def test_when_the_cheque_cannot_be_read_nothing_is_said(bench):
+    user = bench.new_vendor()
+    blurred = choose(bench, user, [{"type": "cheque", "fields": {"account_number": None, "ifsc": "SIMB0000101"}, "instructions": False}], "bank_proof")
+    assert blurred["account_file"] == ""
+    assert choose(bench, user, VENDORS["V1"]["files"]["pan_card"], "pan_card")["account_file"] == ""
+
+
+def test_the_warning_does_not_replace_the_check(bench):
+    user, sample = bench.new_vendor(), VENDORS["V1"]
+    wrong = sample | {"form": sample["form"] | {"account_number": "502749918999"}}
+    _, case_id, status = bench.submit(wrong, user)
+    assert status == "waiting" and any("account number you typed" in a for a in bench.cases.vendor_view(user)["to_do"])

@@ -69,7 +69,7 @@ def send(client, files=None, slots=None, form=None):
 # Every route, and the only roles that may use it. A new route must be added here.
 ROUTES = [
     ("GET", "/api/vendor/samples/{sample}/{name}", {"vendor"}), ("GET", "/api/vendor/form", {"vendor"}), ("GET", "/api/vendor/case", {"vendor"}),
-    ("POST", "/api/vendor/case", {"vendor"}), ("POST", "/api/vendor/read", {"vendor"}), ("GET", "/api/vendor/files/{upload_id}", {"vendor"}),
+    ("POST", "/api/vendor/case", {"vendor"}), ("POST", "/api/vendor/read", {"vendor"}), ("POST", "/api/vendor/account", {"vendor"}), ("GET", "/api/vendor/files/{upload_id}", {"vendor"}),
     ("POST", "/api/vendor/case/{case_id}/reply", {"vendor"}),
     ("GET", "/api/account", {"vendor", "approver", "admin"}), ("POST", "/api/account/keep", {"vendor", "approver", "admin"}),
     ("GET", "/api/samples", {"approver"}), ("POST", "/api/samples/check", {"approver"}), ("POST", "/api/samples/reset", {"approver"}), ("DELETE", "/api/vendor/account", {"vendor"}),

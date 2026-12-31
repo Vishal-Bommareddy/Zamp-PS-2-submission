@@ -55,6 +55,11 @@ class TryDemo(BaseModel):
     back: str = ""
 
 
+class TypedAccount(BaseModel):
+    file: str
+    number: str
+
+
 class Sample(BaseModel):
     story: str
 
@@ -338,6 +343,11 @@ def create_app(settings: Settings | None = None, lookups=None, ai=None, sleep=No
             raise FileError("Unknown document type")
         content, name = file.file.read(settings.max_file_mb * 1024 * 1024 + 1), Path(file.filename or "").name[:120]
         return cases.read_ahead(user, slot, name, content, check_file(name, content, settings.max_file_mb))
+
+    @app.post("/api/vendor/account")
+    def compare_account(body: TypedAccount, user: dict = Depends(vendor)):
+        """Yes, no or can't tell. It never says what the cheque shows."""
+        return {"same": cases.same_account(user, body.file, body.number)}
 
     @app.post("/api/vendor/case")
     def submit(background: BackgroundTasks, form: str = Form(...), slots: str = Form("[]"), filled: str = Form("{}"),

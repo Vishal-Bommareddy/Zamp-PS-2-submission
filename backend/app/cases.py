@@ -1,4 +1,5 @@
 """The life of a case: submit, check, ask, re-check, hand over, decide."""
+import hashlib
 import logging
 import re
 import time
@@ -18,7 +19,7 @@ from .decide import APPROVED, REJECTED, RETRYING, UNDER_REVIEW, WAITING, decide
 from .form_setup import PRESETS, FormSetup
 from .history import steps, summary
 from .mail import MailError
-from .readings import FILLS, PLACE, Readings, fill_in
+from .readings import FILLS, PLACE, Readings, accounts_in, fill_in
 from .rules_only import better, judge
 from .settings import Settings
 from .story import answers, document_for, goes_by, lead_problem, short_reason, suggested_ask, suggested_reject, tell, about_papers
@@ -130,7 +131,14 @@ class Cases:
         docs = self.readings.ahead(vendor, content, ending, filename, custom_documents(self.current_setup().model_dump()))
         if docs is None:
             return {"read": False, "fields": {}, "note": ""}
-        return {"read": True, "fields": fill_in(docs), "note": first_look(slot, docs)}
+        # Only which file to compare with. The number on the cheque never goes back: they'd copy it, and then nothing
+        # independent would confirm it.
+        file = hashlib.sha256(content).hexdigest() if any(accounts_in(docs)) else ""
+        return {"read": True, "fields": fill_in(docs), "note": first_look(slot, docs), "account_file": file}
+
+    def same_account(self, vendor: dict, file: str, number: str) -> bool | None:
+        """A hint while they fill in the form. H7 still compares the two after they send it."""
+        return self.readings.same_account(vendor["id"], file, number, custom_documents(self.current_setup().model_dump()))
 
     def submit(self, vendor: dict, form: dict, files: list[dict], filled: dict | None = None) -> int:
         """`files`: [{"slot", "filename", "path"}]. `filled`: the details Arka filled in, and from which document."""

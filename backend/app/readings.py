@@ -85,10 +85,21 @@ class Readings:
             update(db, "readings", known["id"], used=1)
         return _docs(known)
 
+    def same_account(self, user_id: int, sha: str, number: str, custom: list[dict]) -> bool | None:
+        """Does the number they typed agree with their own cheque? None if we can't tell. No new reading is made."""
+        with self.db.read() as db:
+            known = self._find(db, user_id, sha, json.dumps(custom))
+        found = [n for n in accounts_in(_docs(known)) if n] if known else []
+        return all(ids.clean_account(n) == ids.clean_account(number) for n in found) if found else None
+
     @staticmethod
     def _find(db, user_id: int, sha: str, custom: str) -> dict | None:
         return as_dict(db.execute("SELECT * FROM readings WHERE user_id = ? AND sha = ? AND custom = ? AND docs IS NOT NULL "
                                   "ORDER BY id DESC LIMIT 1", [user_id, sha, custom]).fetchone())
+
+
+def accounts_in(docs: list[Doc]) -> list[str]:
+    return [str(d.fields.get("account_number") or "") for d in docs if PLACE.get(d.type) == "bank_proof"]
 
 
 def _docs(reading: dict) -> list[Doc]:

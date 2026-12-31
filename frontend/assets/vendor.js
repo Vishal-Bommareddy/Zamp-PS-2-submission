@@ -223,15 +223,31 @@ const SOURCE = { gst_certificate: "From your GST certificate", pan_card: "From y
 
 // Fills in empty boxes only. Anything the vendor typed or corrected is theirs, and stays.
 function readAhead(form, changed) {
-  const filled = {}, latest = {}, busy = new Set();
+  const filled = {}, latest = {}, busy = new Set(), bank = {};  // bank: which file holds the cheque
   const forget = name => { delete filled[name]; $(`[data-field="${name}"] .from`, form)?.remove(); };
   form.addEventListener("input", e => { if (filled[e.target.name]) forget(e.target.name); });
+  // They type the account number, so it can be compared with the cheque. We say if it differs, never what the cheque shows.
+  const account = form.account_number, note = $(".from", account.closest(".field")), usual = note.textContent;
+  const plain = () => { note.textContent = usual; note.classList.remove("differs"); };
+  note.setAttribute("role", "status");
+  async function compare() {
+    const number = account.value.trim(), file = form.together.checked ? bank.combined : bank.bank_proof;
+    if (!file || !number || badFormat("account_number", number)) return plain();
+    const { same } = await api("vendor/account", { file, number }).catch(() => ({}));
+    if (account.value.trim() !== number || !form.isConnected) return;  // they are still changing it
+    if (same !== false) return plain();
+    note.textContent = "This doesn't match the number on your cheque or bank letter. Please check it."; note.classList.add("differs");
+  }
+  account.addEventListener("input", plain);
+  account.addEventListener("change", compare);
+  form.together.addEventListener("change", compare);
   async function look(slot, file, sample, say) {
     say(html`<span class="spin"></span>Reading this file`);
     const data = new FormData(); data.append("slot", slot); data.append("file", file);
     const found = await api("vendor/read", data).catch(() => null);
     if (latest[slot] !== file || !form.isConnected) return;  // they have chosen another one since
     if (!found?.read) return say(sample ? "" : "We couldn't read this file. Please type the details.");
+    bank[slot] = found.account_file;
     let added = 0;
     Object.entries(found.fields).forEach(([name, { value, from }]) => {
       const box = form[name];
@@ -243,7 +259,7 @@ function readAhead(form, changed) {
       $(`[data-field="${name}"]`, form).insertAdjacentHTML("beforeend", html`<small class="from">${SOURCE[from]}</small>`);
     });
     say(found.note && !sample ? found.note : added ? `${count(added, "detail")} copied` : "", !!found.note && !sample);
-    changed();
+    changed(); compare();
   }
   return {
     busy,
@@ -254,7 +270,7 @@ function readAhead(form, changed) {
       if (slot === "abroad" || slot.startsWith("custom:")) return;
       // What came from the file that was here goes with it.
       Object.keys(filled).filter(name => filled[name].slot === slot).forEach(name => { form[name].value = ""; forget(name); });
-      latest[slot] = file;
+      latest[slot] = file; delete bank[slot]; plain();
       $(".heard", box)?.remove();
       if (!file) return changed();
       box.insertAdjacentHTML("beforeend", html`<p class="heard" role="status"></p>`);
